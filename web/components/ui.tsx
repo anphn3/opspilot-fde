@@ -79,7 +79,7 @@ export function ApprovalStatusBadge({ status }: { status: string }) {
 
 export function Chip({ children, title }: { children: ReactNode; title?: string }) {
   return (
-    <span title={title} className="inline-flex items-center rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-2">
+    <span title={title} className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-2">
       {children}
     </span>
   );

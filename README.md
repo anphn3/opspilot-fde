@@ -1,6 +1,6 @@
 # OpsPilot — Multi-Tenant Enterprise AI Ops & Document Agent Platform
 
-[![CI](https://img.shields.io/badge/CI-lint%20%7C%20mypy%20%7C%20pytest%20%7C%20eval%20gates%20%7C%20next.js-brightgreen)](.github/workflows/ci.yml)
+[![CI](https://github.com/anphn3/opspilot-fde/actions/workflows/ci.yml/badge.svg)](https://github.com/anphn3/opspilot-fde/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.12+-blue)](pyproject.toml)
 [![Next.js](https://img.shields.io/badge/Next.js-16%20%7C%20TypeScript-black)](web/package.json)
 
@@ -30,6 +30,28 @@ Most enterprise AI agent prototypes fail the transition from demo to production 
 | **Defense-in-Depth Security** | Sandboxed AST expression engine for YAML policy rules (no `eval`), reversible per-tenant Fernet PII vault re-enforced in `RedactingLLMClient`, nonce-delimited untrusted blocks, and Unicode/Bidi/tag-smuggling injection detectors. | [`tests/test_redteam_chaos.py`](tests/test_redteam_chaos.py), [`tests/test_pii_guard.py`](tests/test_pii_guard.py) |
 | **Multi-Tenant Productization** | **Zero tenant names or conditionals in core code** (mechanically enforced in CI). Two distinct industries (`acme-finops` and `nova-it-support`) — plus a 3rd test tenant (`globex-finops`) — run purely from Pydantic-validated YAML configs. | [`tests/test_static_invariants.py`](tests/test_static_invariants.py), [`tests/test_tenants_e2e.py`](tests/test_tenants_e2e.py) |
 | **Ops & Observability Dashboard** | Full Next.js App Router console (`/web`): Live Agent Console with dynamic persona/RBAC switcher, HITL Approval Inbox with editable JSON args, LangSmith-style Trace Waterfall & Cost Explorer, and Eval/Calibration Benchmark Dashboard. | [`tests/test_dashboard_api.py`](tests/test_dashboard_api.py), [`web/`](web/) |
+
+---
+
+## Visual Tour — Ops & Observability Dashboard
+
+Captured from the live local stack (`MockLLM`, seeded `acme-finops` + `nova-it-support` tenants) at a 1440×900 viewport.
+
+**1. Live Agent Console (`/console`)** — a $45 duplicate-charge refund auto-approved under the YAML threshold, citing the current v2 policy (not the superseded v1), with the persona/RBAC switcher in the header.
+
+![Live Agent Console: completed auto-refund run with citations, policy badge and step-by-step checkpoints](docs/assets/01-live-console.png)
+
+**2. HITL Approval Inbox (`/approvals`)** — the $480 refund paused in `AWAITING_APPROVAL`, shown to the finance manager with the risk reason, verified citations and editable Approve / Reject / Edit & resume controls.
+
+![HITL Approval Inbox: pending $480 refund with risk reason, citations and decision controls](docs/assets/02-hitl-inbox.png)
+
+**3. Trace Waterfall & Cost Explorer (`/traces/[runId]`)** — the hidden prompt-injection run: fast-tier planning, frontier-tier reconciliation, per-call tokens and USD cost, 5 injection findings, the policy trace and the append-only audit timeline.
+
+![Trace Waterfall: step latency bars, fast vs frontier routing, cost, injection findings and audit trail](docs/assets/03-trace-waterfall.png)
+
+**4. Eval & Routing Benchmark (`/evals`)** — baseline vs routed vs fast-only vs red-team on the 100-case suite, the CI safety gates, and LLM-judge calibration with Cohen's κ against human labels.
+
+![Eval & Routing Benchmark: cost, latency, tier mix, accuracy heatmap, safety gates and judge calibration](docs/assets/04-eval-benchmarks.png)
 
 ---
 

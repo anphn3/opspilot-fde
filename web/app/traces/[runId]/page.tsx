@@ -9,7 +9,7 @@ import { Icon, Spinner } from "@/components/Icon";
 import { Citations, SignalsPanel, stepTitle } from "@/components/run";
 import { Card, Chip, ErrorCallout, JsonBlock, Kv, PolicyBadge, StatusBadge } from "@/components/ui";
 import { dateTime, humanize, ms, msTick, num, usd } from "@/lib/format";
-import { useSession } from "@/lib/session";
+import { displayName, useSession } from "@/lib/session";
 import { ACTIVE_STATUSES, type StepView, type TraceView } from "@/lib/types";
 
 interface Placed {
@@ -165,7 +165,7 @@ function StepInspector({ step }: { step: StepView }) {
 export default function TraceDetailPage() {
   const params = useParams<{ runId: string }>();
   const runId = params.runId;
-  const { session, call } = useSession();
+  const { session, call, catalog } = useSession();
   const [trace, setTrace] = useState<TraceView | null>(null);
   const [error, setError] = useState<unknown>(null);
 
@@ -231,7 +231,7 @@ export default function TraceDetailPage() {
             {run.outcome && <Chip>{run.outcome}</Chip>}
           </span>
         }
-        subtitle={`Run ${run.id} · requested by ${run.requested_by} · ${dateTime(run.created_at)} · router ${run.router_mode} · version ${run.version}`}
+        subtitle={`Run ${run.id} · requested by ${displayName(catalog, run.tenant_id, run.requested_by)} · ${dateTime(run.created_at)} · router ${run.router_mode} · version ${run.version}`}
         actions={
           <Link href="/traces" className="text-xs font-medium text-accent-ink hover:underline">
             All runs

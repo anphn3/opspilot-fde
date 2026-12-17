@@ -318,7 +318,7 @@ export default function ApprovalsPage() {
                       </span>
                       <span className="mt-0.5 flex items-center justify-between gap-2 text-xs text-ink-2">
                         <span className="truncate">
-                          {amountOf(approval.proposed_args) ?? humanize(approval.workflow)} · by {approval.requested_by}
+                          {amountOf(approval.proposed_args) ?? humanize(approval.workflow)} · by {tenant?.users.find((u) => u.user_id === approval.requested_by)?.display_name ?? approval.requested_by}
                         </span>
                         <span className="shrink-0">{relativeTime(approval.created_at)}</span>
                       </span>

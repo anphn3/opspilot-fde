@@ -256,11 +256,11 @@ export default function ConsolePage() {
               <Field label="As-of date" hint="Pins policy versions and refund windows.">
                 <input type="date" className={inputClass} value={asOf} onChange={(event) => setAsOf(event.target.value)} />
               </Field>
-              <Field label="Model routing">
+              <Field label="Model routing" hint="Routed follows the tenant's YAML rules.">
                 <select className={inputClass} value={routerMode} onChange={(event) => setRouterMode(event.target.value as RouterMode)}>
                   {(catalog?.router_modes ?? ["routed", "baseline", "fast_only"]).map((mode) => (
                     <option key={mode} value={mode}>
-                      {mode === "routed" ? "Routed (tenant rules)" : mode === "baseline" ? "Baseline (frontier only)" : "Fast only"}
+                      {mode === "routed" ? "Routed" : mode === "baseline" ? "Baseline (frontier)" : "Fast only"}
                     </option>
                   ))}
                 </select>
