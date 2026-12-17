@@ -1,0 +1,56 @@
+# One command: `docker compose up --build` -> Postgres 16 + pgvector, seeded corpus, API on :8000.
+# Local demo only: the API runs with OPSPILOT_ENV=dev, dev token issuance and the mock enterprise systems.
+x-opspilot-env: &opspilot-env
+  OPSPILOT_ENV: dev
+  DATABASE_URL: postgresql+asyncpg://opspilot:opspilot@postgres:5432/opspilot
+  LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+  MOCK_LLM_BEHAVIOR: ${MOCK_LLM_BEHAVIOR:-faithful}
+  MOCK_LLM_SLEEP_SCALE: ${MOCK_LLM_SLEEP_SCALE:-0.05}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  # Tools make real HTTP calls to the mock ERP/ITSM/Slack mounted in the API (timeouts, retries, outages).
+  CONNECTOR_TRANSPORT: http
+  MOCK_ENTERPRISE_URL: http://localhost:8000
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: opspilot
+      POSTGRES_PASSWORD: opspilot
+      POSTGRES_DB: opspilot
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opspilot -d opspilot"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  seed:
+    build: .
+    command: ["sh", "-c", "python -m scripts.generate_messy_data && python -m scripts.seed"]
+    environment: *opspilot-env
+    volumes:
+      - opspilot-data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: .
+    environment: *opspilot-env
+    ports:
+      - "8000:8000"
+    volumes:
+      - opspilot-data:/app/data
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
+  opspilot-data:

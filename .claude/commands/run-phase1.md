@@ -1,0 +1,2 @@
+Read `CLAUDE.md` and `docs/PHASE1_SPEC.md` completely.
+Execute Phase 1 in FULL AUTONOMOUS ENGINEERING MODE from start to finish without stopping for trivial clarifications. Follow every engineering & security invariant in `CLAUDE.md`, write all modules and tests cleanly, run `make lint`, `make seed`, `make test`, `make eval-compare`, and `python -m evals.calibrate`, and fix any failures yourself until everything passes 100%.

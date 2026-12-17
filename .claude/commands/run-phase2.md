@@ -1,0 +1,2 @@
+Read `CLAUDE.md`, `ARCHITECTURE.md`, and `docs/PHASE2_SPEC.md` completely, then inspect the existing codebase.
+Execute Phase 2 in FULL AUTONOMOUS ENGINEERING MODE from start to finish. Build the Next.js Ops Dashboard, write and run the 20+ adversarial red-team & chaos tests (fixing any real vulnerabilities discovered in core code), finalize `docker-compose.yml` and `.github/workflows/ci.yml`, and write the Case Study `README.md`, `docs/DEMO_SCRIPT.md`, and `docs/INTERVIEW_DEEP_DIVE.md`. Verify all backend tests, frontend build, and eval benchmarks pass 100%.

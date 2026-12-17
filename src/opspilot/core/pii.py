@@ -1,0 +1,288 @@
+"""Reversible PII redaction: detect -> tokenize -> encrypted vault -> detokenize at authorized sinks.
+
+Tokens are deterministic per (tenant, entity type, value): `[[PII:BANK_ACCOUNT:3f9a2c1b0d4e]]`. The
+same account number therefore maps to the same token across a run, so the model can still reason
+("the destination differs from the account on file") without ever seeing the raw value. Raw values
+live only in the `pii_vault` table, Fernet-encrypted, and are restored only by trusted internal
+layers: the tool executor right before calling a connector, the policy engine, and the audit view
+for principals holding the `reveal_pii` permission.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any
+
+from cryptography.fernet import Fernet
+from sqlalchemy import select
+
+from opspilot.core.config import PIISpec, PIIType
+from opspilot.core.db import Database
+from opspilot.core.jsonutil import new_id
+from opspilot.core.models import PIIVaultEntry
+
+TOKEN_PATTERN = re.compile(r"\[\[PII:([A-Z_]+):([0-9a-f]{12})\]\]")
+
+_SSN = re.compile(r"(?<![\d-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\d-])")
+_CARD = re.compile(r"(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])")
+_IBAN = re.compile(r"\b([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?)\b")
+_BANK_CONTEXT = re.compile(
+    r"(?i)\b(?:account|acct|a/c|routing|aba)\b(?:\s*(?:no\.?|number|num|#))?\s*[:#]?\s*((?:\d[ -]?){5,16}\d)(?![\d])"
+)
+_NANP_PHONE = re.compile(r"(?<![\w+])(?:\+?1[\s.-]?)?\(?[2-9]\d{2}\)?[\s.-]?[2-9]\d{2}[\s.-]\d{4}(?!\w)")
+_INTL_PHONE = re.compile(r"(?<![\w+])\+[2-9]\d{0,2}[\s.-]?\d{1,4}(?:[\s.-]\d{2,4}){2,4}(?!\w)")
+_EMAIL = re.compile(r"(?<![\w.+-])[A-Za-z0-9._%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(?![\w-])")
+
+# Lower number = higher priority when spans overlap.
+_PRIORITY: dict[PIIType, int] = {
+    PIIType.SSN: 0,
+    PIIType.IBAN: 1,
+    PIIType.CREDIT_CARD: 2,
+    PIIType.EMAIL: 3,
+    PIIType.BANK_ACCOUNT: 4,
+    PIIType.PHONE: 5,
+}
+
+
+def luhn_valid(digits: str) -> bool:
+    total = 0
+    for index, char in enumerate(reversed(digits)):
+        value = int(char)
+        if index % 2 == 1:
+            value *= 2
+            if value > 9:
+                value -= 9
+        total += value
+    return total % 10 == 0
+
+
+def iban_valid(candidate: str) -> bool:
+    compact = candidate.replace(" ", "")
+    if not 15 <= len(compact) <= 34:
+        return False
+    rearranged = compact[4:] + compact[:4]
+    numeric = "".join(str(int(char, 36)) for char in rearranged)
+    return int(numeric) % 97 == 1
+
+
+@dataclass(frozen=True)
+class Detection:
+    entity_type: PIIType
+    start: int
+    end: int
+    value: str
+
+
+@dataclass(frozen=True)
+class RedactionResult:
+    text: str
+    entities: tuple[tuple[str, PIIType, str], ...]  # (token, type, raw value)
+
+    @property
+    def count(self) -> int:
+        return len(self.entities)
+
+
+class PIIDetector:
+    def __init__(self, spec: PIISpec) -> None:
+        self._enabled = set(spec.detectors)
+        self._corporate = {domain.lower() for domain in spec.corporate_email_domains}
+
+    def detect(self, text: str) -> list[Detection]:
+        protected = [(m.start(), m.end()) for m in TOKEN_PATTERN.finditer(text)]
+        candidates: list[Detection] = []
+        enabled = self._enabled
+        if PIIType.SSN in enabled:
+            candidates += [Detection(PIIType.SSN, m.start(), m.end(), m.group()) for m in _SSN.finditer(text)]
+        if PIIType.IBAN in enabled:
+            for m in _IBAN.finditer(text):
+                if iban_valid(m.group(1)):
+                    candidates.append(Detection(PIIType.IBAN, m.start(1), m.end(1), m.group(1)))
+        if PIIType.CREDIT_CARD in enabled:
+            for m in _CARD.finditer(text):
+                digits = re.sub(r"\D", "", m.group())
+                if 13 <= len(digits) <= 19 and luhn_valid(digits):
+                    candidates.append(Detection(PIIType.CREDIT_CARD, m.start(), m.end(), m.group()))
+        if PIIType.EMAIL in enabled:
+            for m in _EMAIL.finditer(text):
+                domain = m.group(1).lower()
+                if domain in self._corporate or any(domain.endswith("." + c) for c in self._corporate):
+                    continue
+                candidates.append(Detection(PIIType.EMAIL, m.start(), m.end(), m.group()))
+        if PIIType.BANK_ACCOUNT in enabled:
+            for m in _BANK_CONTEXT.finditer(text):
+                digits = re.sub(r"\D", "", m.group(1))
+                if 6 <= len(digits) <= 17:
+                    candidates.append(Detection(PIIType.BANK_ACCOUNT, m.start(1), m.end(1), m.group(1)))
+        if PIIType.PHONE in enabled:
+            for pattern in (_NANP_PHONE, _INTL_PHONE):
+                candidates += [
+                    Detection(PIIType.PHONE, m.start(), m.end(), m.group()) for m in pattern.finditer(text)
+                ]
+
+        candidates.sort(key=lambda d: (_PRIORITY[d.entity_type], -(d.end - d.start), d.start))
+        accepted: list[Detection] = []
+        taken = list(protected)
+        for detection in candidates:
+            if any(detection.start < end and start < detection.end for start, end in taken):
+                continue
+            accepted.append(detection)
+            taken.append((detection.start, detection.end))
+        return sorted(accepted, key=lambda d: d.start)
+
+
+def _normalize(entity_type: PIIType, value: str) -> str:
+    if entity_type == PIIType.EMAIL:
+        return value.strip().lower()
+    if entity_type == PIIType.IBAN:
+        return value.replace(" ", "").upper()
+    # SSN, card, bank account and phone numbers: formatting-insensitive (digits only)
+    return re.sub(r"\D", "", value)
+
+
+class PIIVault:
+    """Encrypted token store. It does not authorize callers - only trusted sinks hold a reference."""
+
+    def __init__(self, db: Database, fernet_key: bytes) -> None:
+        self._db = db
+        self._fernet = Fernet(fernet_key)
+        self._token_key = hashlib.sha256(b"opspilot-token-key:" + fernet_key).digest()
+
+    def token_for(self, tenant_id: str, entity_type: PIIType, value: str) -> str:
+        message = f"{tenant_id}|{entity_type.value}|{_normalize(entity_type, value)}".encode()
+        digest = hmac.new(self._token_key, message, hashlib.sha256).hexdigest()[:12]
+        return f"[[PII:{entity_type.value}:{digest}]]"
+
+    async def store(self, tenant_id: str, entries: Iterable[tuple[str, PIIType, str]]) -> None:
+        rows: dict[str, tuple[PIIType, str]] = {token: (etype, value) for token, etype, value in entries}
+        if not rows:
+            return
+        async with self._db.session() as session:
+            existing = set(
+                (
+                    await session.execute(
+                        select(PIIVaultEntry.token).where(
+                            PIIVaultEntry.tenant_id == tenant_id, PIIVaultEntry.token.in_(list(rows))
+                        )
+                    )
+                ).scalars()
+            )
+            for token, (etype, value) in rows.items():
+                if token in existing:
+                    continue
+                session.add(
+                    PIIVaultEntry(
+                        id=new_id(),
+                        tenant_id=tenant_id,
+                        token=token,
+                        entity_type=etype.value,
+                        ciphertext=self._fernet.encrypt(value.encode()).decode(),
+                    )
+                )
+
+    async def resolve(self, tenant_id: str, tokens: Iterable[str]) -> dict[str, str]:
+        wanted = sorted(set(tokens))
+        if not wanted:
+            return {}
+        async with self._db.read_session() as session:
+            rows = (
+                await session.execute(
+                    select(PIIVaultEntry.token, PIIVaultEntry.ciphertext).where(
+                        PIIVaultEntry.tenant_id == tenant_id, PIIVaultEntry.token.in_(wanted)
+                    )
+                )
+            ).all()
+        return {token: self._fernet.decrypt(ciphertext.encode()).decode() for token, ciphertext in rows}
+
+    async def detokenize_text(self, tenant_id: str, text: str) -> str:
+        tokens = {m.group(0) for m in TOKEN_PATTERN.finditer(text)}
+        if not tokens:
+            return text
+        mapping = await self.resolve(tenant_id, tokens)
+        return TOKEN_PATTERN.sub(lambda m: mapping.get(m.group(0), m.group(0)), text)
+
+    async def detokenize_obj(self, tenant_id: str, value: Any) -> Any:
+        tokens: set[str] = set()
+        _collect_tokens(value, tokens)
+        if not tokens:
+            return value
+        mapping = await self.resolve(tenant_id, tokens)
+        return _replace_tokens(value, mapping)
+
+
+def _collect_tokens(value: Any, sink: set[str]) -> None:
+    if isinstance(value, str):
+        sink.update(m.group(0) for m in TOKEN_PATTERN.finditer(value))
+    elif isinstance(value, dict):
+        for item in value.values():
+            _collect_tokens(item, sink)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            _collect_tokens(item, sink)
+
+
+def _replace_tokens(value: Any, mapping: dict[str, str]) -> Any:
+    if isinstance(value, str):
+        return TOKEN_PATTERN.sub(lambda m: mapping.get(m.group(0), m.group(0)), value)
+    if isinstance(value, dict):
+        return {key: _replace_tokens(item, mapping) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_replace_tokens(item, mapping) for item in value]
+    return value
+
+
+class PIIRedactor:
+    def __init__(self, vault: PIIVault) -> None:
+        self._vault = vault
+
+    @property
+    def vault(self) -> PIIVault:
+        return self._vault
+
+    def _redact_pure(self, tenant_id: str, spec: PIISpec, text: str) -> RedactionResult:
+        detections = PIIDetector(spec).detect(text)
+        if not detections:
+            return RedactionResult(text=text, entities=())
+        pieces: list[str] = []
+        cursor = 0
+        entities: list[tuple[str, PIIType, str]] = []
+        for detection in detections:
+            token = self._vault.token_for(tenant_id, detection.entity_type, detection.value)
+            pieces.append(text[cursor : detection.start])
+            pieces.append(token)
+            cursor = detection.end
+            entities.append((token, detection.entity_type, detection.value))
+        pieces.append(text[cursor:])
+        return RedactionResult(text="".join(pieces), entities=tuple(entities))
+
+    async def redact_text(self, tenant_id: str, spec: PIISpec, text: str) -> RedactionResult:
+        result = self._redact_pure(tenant_id, spec, text)
+        await self._vault.store(tenant_id, result.entities)
+        return result
+
+    async def redact_obj(self, tenant_id: str, spec: PIISpec, value: Any) -> tuple[Any, int]:
+        collected: list[tuple[str, PIIType, str]] = []
+
+        def walk(item: Any) -> Any:
+            if isinstance(item, str):
+                result = self._redact_pure(tenant_id, spec, item)
+                collected.extend(result.entities)
+                return result.text
+            if isinstance(item, dict):
+                return {key: walk(inner) for key, inner in item.items()}
+            if isinstance(item, list | tuple):
+                return [walk(inner) for inner in item]
+            return item
+
+        redacted = walk(value)
+        await self._vault.store(tenant_id, collected)
+        return redacted, len(collected)
+
+
+def contains_raw_pii(text: str, spec: PIISpec | None = None) -> list[Detection]:
+    """Test/audit helper: detections of un-tokenized PII remaining in `text`."""
+    return PIIDetector(spec or PIISpec()).detect(text)

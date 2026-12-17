@@ -1,0 +1,41 @@
+# Model catalog: provider -> tier -> model, plus pricing and the MockLLM latency model.
+# Tenants pick tiers per workflow step in their `model_router` rules; they never name models.
+providers:
+  mock:
+    fast: {model: mock-fast, simulates: claude-haiku-5-5}
+    frontier: {model: mock-frontier, simulates: claude-opus-5-5}
+  anthropic:
+    fast: {model: claude-haiku-5-5, effort: low, max_tokens: 8192}
+    frontier: {model: claude-opus-5-5, effort: medium, max_tokens: 16000, server_side_fallback: true}
+  openai:
+    fast: {model: gpt-5-mini, effort: low, max_tokens: 8192}
+    frontier: {model: gpt-5, effort: medium, max_tokens: 16000}
+
+# USD per 1M tokens. Anthropic list prices (claude-haiku-5-5: prompts <= 100K tokens).
+# OpenAI prices are the published GPT-5 launch prices; verify before relying on them for budgeting.
+pricing:
+  claude-haiku-5-5: {input: 0.10, output: 0.50}
+  claude-opus-5-5: {input: 4.00, output: 20.00}
+  # server-side refusal-fallback targets: a fallback-served response is priced at the model that served it
+  claude-opus-5: {input: 5.00, output: 25.00}
+  claude-opus-4-8: {input: 5.00, output: 25.00}
+  gpt-5-mini: {input: 0.25, output: 2.00}
+  gpt-5: {input: 1.25, output: 10.00}
+  mock-fast: {input: 0.10, output: 0.50}       # mirrors claude-haiku-5-5
+  mock-frontier: {input: 4.00, output: 20.00}  # mirrors claude-opus-5-5
+
+# MockLLM latency/token simulation (deterministic: jitter is a hash of the request, not random).
+# reasoning_multiplier approximates billed thinking tokens as a multiple of visible output tokens.
+mock_profiles:
+  mock-fast:
+    base_latency_ms: 220
+    per_input_token_ms: 0.02
+    per_output_token_ms: 4.0      # ~250 output tokens/s
+    jitter_pct: 0.18
+    reasoning_multiplier: 0.3
+  mock-frontier:
+    base_latency_ms: 780
+    per_input_token_ms: 0.09
+    per_output_token_ms: 12.0     # ~80 output tokens/s
+    jitter_pct: 0.22
+    reasoning_multiplier: 1.5
