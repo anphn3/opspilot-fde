@@ -4,6 +4,9 @@
 * A document whose department or clearance is not declared in the tenant's YAML is *not* indexed:
   an unlabeled document would otherwise be invisible to RBAC review, so it fails closed.
 * Unreadable files are recorded with status `failed` and their warnings, and the batch continues.
+* Manifests are untrusted input too: a malformed entry is rejected on its own (the batch continues), a
+  file path must stay inside the manifest's directory (no `..` or absolute paths into another tenant's
+  corpus), and files above the size or page limit are refused before they are parsed.
 """
 
 from __future__ import annotations
@@ -11,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -23,7 +27,10 @@ from opspilot.core.db import Database
 from opspilot.core.jsonutil import deterministic_uuid
 from opspilot.core.models import Chunk, Document, TenantRecord
 from opspilot.retrieval.embeddings import Embedder
-from opspilot.retrieval.ingestion import ExtractionResult, extract_pdf
+from opspilot.retrieval.ingestion import DEFAULT_MAX_PAGES, ExtractionResult, extract_pdf
+
+DEFAULT_MAX_FILE_BYTES = 50 * 1024 * 1024
+_DOC_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
 class DocumentOutcome(BaseModel):
@@ -57,11 +64,31 @@ def _parse_date(value: Any) -> date | None:
     return date.fromisoformat(str(value))
 
 
+def contained_path(base_dir: Path, filename: str) -> Path | None:
+    """`filename` resolved inside `base_dir`, or None if it is absolute or escapes it (`..`, symlinks)."""
+    candidate = Path(filename)
+    if not filename or candidate.is_absolute() or candidate.drive or candidate.root:
+        return None
+    root = base_dir.resolve()
+    resolved = (root / candidate).resolve()
+    return resolved if resolved.is_relative_to(root) and resolved != root else None
+
+
 class DocumentIndexer:
-    def __init__(self, db: Database, embedder: Embedder, registry: TenantRegistry) -> None:
+    def __init__(
+        self,
+        db: Database,
+        embedder: Embedder,
+        registry: TenantRegistry,
+        *,
+        max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
+        max_pages: int = DEFAULT_MAX_PAGES,
+    ) -> None:
         self._db = db
         self._embedder = embedder
         self._registry = registry
+        self.max_file_bytes = max_file_bytes
+        self.max_pages = max_pages
 
     async def register_tenant(self, tenant: TenantConfig) -> None:
         async with self._db.session() as session:
@@ -85,13 +112,21 @@ class DocumentIndexer:
         tenant = self._registry.get(str(manifest["tenant_id"]))
         await self.register_tenant(tenant)
         report = IngestionReport(tenant_id=tenant.tenant_id)
-        for entry in manifest["documents"]:
-            report.documents.append(await self._ingest_entry(tenant, manifest_path.parent, entry))
+        entries = manifest.get("documents")
+        for index, entry in enumerate(entries if isinstance(entries, list) else []):
+            report.documents.append(await self._ingest_entry(tenant, manifest_path.parent, index, entry))
         return report
 
     async def _ingest_entry(
-        self, tenant: TenantConfig, base_dir: Path, entry: dict[str, Any]
+        self, tenant: TenantConfig, base_dir: Path, index: int, entry: Any
     ) -> DocumentOutcome:
+        problem = _malformed(entry)
+        if problem is not None:
+            raw_id = entry.get("doc_id") if isinstance(entry, dict) else None
+            doc_id = str(raw_id) if isinstance(raw_id, str) and _DOC_ID.match(raw_id) else f"entry-{index}"
+            return DocumentOutcome(
+                doc_id=doc_id, status="rejected", warnings=[f"malformed manifest entry: {problem}"]
+            )
         doc_id = str(entry["doc_id"])
         if str(entry.get("tenant_id", tenant.tenant_id)) != tenant.tenant_id:
             return DocumentOutcome(
@@ -114,9 +149,20 @@ class DocumentIndexer:
                 warnings=[f"not indexed (fail closed): {p}" for p in problems],
             )
 
-        path = base_dir / str(entry["filename"])
-        raw = path.read_bytes() if path.is_file() else b""
-        sha = hashlib.sha256(raw).hexdigest()
+        path = contained_path(base_dir, str(entry["filename"]))
+        if path is None:
+            return DocumentOutcome(
+                doc_id=doc_id,
+                status="rejected",
+                warnings=["not indexed: the file path points outside the manifest directory"],
+            )
+        size = path.stat().st_size if path.is_file() else 0
+        oversized = size > self.max_file_bytes
+        if oversized:  # refused unread: never hash, parse or embed an arbitrarily large upload
+            sha = hashlib.sha256(f"oversized:{size}".encode()).hexdigest()
+        else:
+            raw = await asyncio.to_thread(path.read_bytes) if path.is_file() else b""
+            sha = hashlib.sha256(raw).hexdigest()
         async with self._db.read_session() as session:
             existing = (
                 await session.execute(
@@ -128,8 +174,13 @@ class DocumentIndexer:
                 doc_id=doc_id, status="unchanged", pages=existing.page_count, warnings=existing.warnings
             )
 
-        extraction: ExtractionResult = await asyncio.to_thread(extract_pdf, path)
-        title = str(entry.get("title") or doc_id)
+        if oversized:
+            extraction = ExtractionResult(
+                page_count=0, error=f"file too large: {size} bytes (limit {self.max_file_bytes})"
+            )
+        else:
+            extraction = await asyncio.to_thread(extract_pdf, path, max_pages=self.max_pages)
+        title = str(entry.get("title") or doc_id)[:300]
         texts = [embedding_text(title, chunk.section, chunk.content) for chunk in extraction.chunks]
         vectors = await asyncio.to_thread(self._embedder.embed, texts) if texts else []
         warnings = list(extraction.warnings) + ([extraction.error] if extraction.error else [])
@@ -190,3 +241,19 @@ class DocumentIndexer:
             pages=extraction.page_count,
             warnings=warnings,
         )
+
+
+def _malformed(entry: Any) -> str | None:
+    """Why a manifest entry cannot be processed at all, or None."""
+    if not isinstance(entry, dict):
+        return "expected an object"
+    doc_id, filename = entry.get("doc_id"), entry.get("filename")
+    if not isinstance(doc_id, str) or not _DOC_ID.match(doc_id):
+        return "doc_id is required (letters, digits, '.', '_' or '-', at most 128 characters)"
+    if not isinstance(filename, str) or not filename.strip():
+        return "filename is required"
+    try:
+        _parse_date(entry.get("effective_date"))
+    except ValueError:
+        return f"invalid effective_date {entry.get('effective_date')!r}"
+    return None

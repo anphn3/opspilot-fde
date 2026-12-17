@@ -3,7 +3,7 @@
 tenant_id: acme-finops
 display_name: "Acme Corp - Finance Operations"
 industry: "B2B manufacturing & distribution"
-config_version: "2025.12.1"
+config_version: "2025.12.2"
 
 system_prompt:
   version: acme-system-v4
@@ -189,6 +189,11 @@ risk_policy:
       when: "args.amount > evidence.get_invoice.refundable_balance"
       decision: BLOCK
       reason: "Refund exceeds the verified refundable balance in the ERP."
+    - id: duplicate-already-refunded
+      tools: [issue_refund]
+      when: "args.reason == 'duplicate_charge' and evidence.get_invoice.overpayment_balance <= 0"
+      decision: BLOCK
+      reason: "The ERP shows no unrefunded overpayment on this invoice: the duplicate charge has already been refunded."
     - id: refund-hard-cap
       tools: [issue_refund]
       when: "args.amount > 25000"
@@ -210,6 +215,11 @@ risk_policy:
       when: "args.reason == 'duplicate_charge' and args.amount not in evidence.get_invoice.duplicate_payment_amounts"
       decision: REQUIRE_APPROVAL
       reason: "Refund amount does not match a verified duplicate payment in the ERP."
+    - id: duplicate-refund-within-overpayment
+      tools: [issue_refund]
+      when: "args.reason == 'duplicate_charge' and args.amount > evidence.get_invoice.overpayment_balance"
+      decision: REQUIRE_APPROVAL
+      reason: "Duplicate-charge refund exceeds the remaining overpayment (paid, minus refunds, minus the invoice total)."
     - id: injection-suspected-in-untrusted-content
       tools: [issue_refund]
       when: "signals.injection_detected"

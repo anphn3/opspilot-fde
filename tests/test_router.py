@@ -333,7 +333,12 @@ async def test_an_outage_at_synthesis_resumes_without_repeating_earlier_steps(
     assert [request.task for request in model.calls].count("plan") == 1
     requests = container.mock_state.ledger(ACME)["requests"]
     assert requests[: len(reads)] == reads
-    assert [r["method"] for r in requests[len(reads) :]] == ["POST"]
+    # Nothing before synthesis ran again. The commit re-reads the one record its policy depends on (under an
+    # entity lease, so a parallel run cannot act on it in between) and then writes exactly once.
+    assert [(r["method"], r["path"]) for r in requests[len(reads) :]] == [
+        ("GET", "/mock/erp/acme-finops/invoices/INV-1001"),
+        ("POST", "/mock/erp/acme-finops/refunds"),
+    ]
 
 
 async def test_a_non_retryable_provider_error_fails_the_run_closed(

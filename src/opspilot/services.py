@@ -37,6 +37,7 @@ from opspilot.settings import Settings, get_settings
 from opspilot.tools.connectors import ConnectorRegistry, ConnectorTuning
 from opspilot.tools.executor import ToolExecutor
 from opspilot.tools.idempotency import IdempotencyStore
+from opspilot.tools.leases import EntityLeases
 from opspilot.tools.library import validate_tenant_tools
 
 
@@ -100,7 +101,13 @@ def build_container(
     redactor = PIIRedactor(vault)
     embedder = HashingEmbedder()
     retriever = HybridRetriever(db, embedder, KeywordCoverageReranker())
-    indexer = DocumentIndexer(db, embedder, registry)
+    indexer = DocumentIndexer(
+        db,
+        embedder,
+        registry,
+        max_file_bytes=settings.ingest_max_file_bytes,
+        max_pages=settings.ingest_max_pages,
+    )
 
     mock_state = mock_state or MockEnterpriseState(settings.fixtures_dir)
     if settings.connector_transport == "inprocess":
@@ -113,6 +120,7 @@ def build_container(
     connectors = ConnectorRegistry(http, clock=clock, tuning=tuning)
     idempotency = IdempotencyStore(db, clock=clock, lease_seconds=idempotency_lease_seconds)
     executor = ToolExecutor(connectors, idempotency, vault, redactor)
+    leases = EntityLeases(db, clock)
     policy = PolicyEngine()
 
     catalog = ModelCatalog.load(settings.models_config_path)
@@ -133,6 +141,7 @@ def build_container(
             vault=vault,
             notifier=notifier,
             clock=clock,
+            leases=leases,
         ),
         hooks=hooks,
     )

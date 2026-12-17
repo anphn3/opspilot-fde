@@ -7,5 +7,4 @@
 .ruff_cache
 .mypy_cache
 data
-evals/reports
 web

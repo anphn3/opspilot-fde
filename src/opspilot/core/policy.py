@@ -11,6 +11,7 @@ Decision algebra (most restrictive wins):  BLOCK  >  REQUIRE_APPROVAL  >  AUTO_A
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -18,6 +19,8 @@ from pydantic import BaseModel, Field
 
 from opspilot.core.config import PolicyDecision, TenantConfig
 from opspilot.core.expressions import POLICY_ROOTS, ExpressionError, compile_expression
+
+_EVIDENCE_REFERENCE = re.compile(r"\bevidence\.([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)")
 
 _RANK = {
     PolicyDecision.AUTO_APPROVE: 0,
@@ -43,6 +46,17 @@ class PolicyResult(BaseModel):
 
 
 class PolicyEngine:
+    @staticmethod
+    def evidence_fields(tenant: TenantConfig, tool: str) -> dict[str, set[str]]:
+        """System-of-record fields (`evidence.<tool>.<field>`) that the tenant's rules for `tool` read. An
+        approval is only as good as these values: they are re-verified right before an approved action runs."""
+        fields: dict[str, set[str]] = {}
+        for rule in tenant.risk_policy.rules:
+            if tool in rule.tools or "*" in rule.tools:
+                for evidence_tool, name in _EVIDENCE_REFERENCE.findall(rule.when):
+                    fields.setdefault(evidence_tool, set()).add(name)
+        return fields
+
     def evaluate(
         self,
         tenant: TenantConfig,

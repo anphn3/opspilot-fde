@@ -1,5 +1,6 @@
-# One command: `docker compose up --build` -> Postgres 16 + pgvector, seeded corpus, API on :8000.
-# Local demo only: the API runs with OPSPILOT_ENV=dev, dev token issuance and the mock enterprise systems.
+# One command: `docker compose up --build` -> Postgres 16 + pgvector, seeded corpus, API on :8000 and the
+# Ops Dashboard on :3000. Local demo only: the API runs with OPSPILOT_ENV=dev, dev token issuance (the
+# dashboard's persona switcher) and the mock enterprise systems.
 x-opspilot-env: &opspilot-env
   OPSPILOT_ENV: dev
   DATABASE_URL: postgresql+asyncpg://opspilot:opspilot@postgres:5432/opspilot
@@ -11,6 +12,8 @@ x-opspilot-env: &opspilot-env
   # Tools make real HTTP calls to the mock ERP/ITSM/Slack mounted in the API (timeouts, retries, outages).
   CONNECTOR_TRANSPORT: http
   MOCK_ENTERPRISE_URL: http://localhost:8000
+  # The dashboard is served from another origin than the API.
+  CORS_ORIGINS: '["http://localhost:3000", "http://127.0.0.1:3000"]'
 
 services:
   postgres:
@@ -50,6 +53,18 @@ services:
     depends_on:
       seed:
         condition: service_completed_successfully
+
+  web:
+    build:
+      context: ./web
+      args:
+        # Inlined into the browser bundle: the browser reaches the API through the published port.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:

@@ -262,6 +262,20 @@ class IdempotencyRecord(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
 
+class EntityLease(Base):
+    """A short lease that serializes side effects on one system-of-record entity across runs and workers."""
+
+    __tablename__ = "entity_leases"
+    __table_args__ = (UniqueConstraint("tenant_id", "lease_key", name="uq_entity_lease_key"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64))
+    lease_key: Mapped[str] = mapped_column(String(300))
+    holder: Mapped[str] = mapped_column(String(80))
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
+
+
 class PIIVaultEntry(Base):
     __tablename__ = "pii_vault"
     __table_args__ = (UniqueConstraint("tenant_id", "token", name="uq_pii_vault_token"),)

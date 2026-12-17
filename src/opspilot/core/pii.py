@@ -6,6 +6,13 @@ same account number therefore maps to the same token across a run, so the model 
 live only in the `pii_vault` table, Fernet-encrypted, and are restored only by trusted internal
 layers: the tool executor right before calling a connector, the policy engine, and the audit view
 for principals holding the `reveal_pii` permission.
+
+Detection runs on a canonical *view* of the text - compatibility forms folded (fullwidth digits and at signs),
+Unicode dashes and spaces made ASCII, invisible characters (soft hyphens, zero-width spaces, bidi marks)
+dropped - with an offset map back to the original. Messy sources (word-processor autocorrect, PDF line
+breaking, copy-paste) and deliberate obfuscation therefore cannot split a value so that part of it slips
+past the detector: the whole original span is replaced, and the token is derived from the canonical value,
+so an SSN written with non-breaking hyphens (U+2011) gets the same token as `512-48-7731`.
 """
 
 from __future__ import annotations
@@ -13,8 +20,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import re
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 from cryptography.fernet import Fernet
@@ -69,12 +78,48 @@ def iban_valid(candidate: str) -> bool:
     return int(numeric) % 97 == 1
 
 
+_DASHES = frozenset("\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d")
+
+
+@lru_cache(maxsize=4096)
+def _fold_char(char: str) -> str:
+    """Canonical spelling of one non-ASCII character for detection ('' for invisible characters)."""
+    if char in _DASHES:
+        return "-"
+    category = unicodedata.category(char)
+    if category in ("Cf", "Mn", "Me"):  # soft hyphen, zero-width characters, bidi marks, combining marks
+        return ""
+    if category == "Zs":
+        return " "
+    folded = unicodedata.normalize("NFKC", char)
+    return "".join(c for c in folded if unicodedata.category(c) not in ("Cf", "Mn", "Me"))
+
+
+def detection_view(text: str) -> tuple[str, list[int] | None]:
+    """(canonical text, offsets) where offsets[i] is the index in `text` of view character i. ASCII text is
+    its own view (offsets None): the common case costs nothing."""
+    if text.isascii():
+        return text, None
+    pieces: list[str] = []
+    offsets: list[int] = []
+    for index, char in enumerate(text):
+        folded = char if char < "\x80" else _fold_char(char)
+        pieces.append(folded)
+        offsets.extend([index] * len(folded))
+    return "".join(pieces), offsets
+
+
 @dataclass(frozen=True)
 class Detection:
     entity_type: PIIType
-    start: int
+    start: int  # span in the original text
     end: int
-    value: str
+    value: str  # the original spelling (what the vault stores and detokenization restores)
+    canonical: str = ""  # the canonical spelling (what the token is derived from)
+
+    def __post_init__(self) -> None:
+        if not self.canonical:
+            object.__setattr__(self, "canonical", self.value)
 
 
 @dataclass(frozen=True)
@@ -93,6 +138,17 @@ class PIIDetector:
         self._corporate = {domain.lower() for domain in spec.corporate_email_domains}
 
     def detect(self, text: str) -> list[Detection]:
+        view, offsets = detection_view(text)
+        found = self._detect_view(view)
+        if offsets is None:
+            return found
+        mapped: list[Detection] = []
+        for detection in found:
+            start, end = offsets[detection.start], offsets[detection.end - 1] + 1
+            mapped.append(Detection(detection.entity_type, start, end, text[start:end], detection.value))
+        return mapped
+
+    def _detect_view(self, text: str) -> list[Detection]:
         protected = [(m.start(), m.end()) for m in TOKEN_PATTERN.finditer(text)]
         candidates: list[Detection] = []
         enabled = self._enabled
@@ -251,7 +307,7 @@ class PIIRedactor:
         cursor = 0
         entities: list[tuple[str, PIIType, str]] = []
         for detection in detections:
-            token = self._vault.token_for(tenant_id, detection.entity_type, detection.value)
+            token = self._vault.token_for(tenant_id, detection.entity_type, detection.canonical)
             pieces.append(text[cursor : detection.start])
             pieces.append(token)
             cursor = detection.end

@@ -93,6 +93,14 @@ class ToolExecutor:
             ) from exc
         return validated.model_dump(mode="json", exclude_none=True)
 
+    async def side_effect_started(self, tenant: TenantConfig, tool: str, idempotency_key: str) -> bool:
+        """True once a side effect with this key has been attempted (whatever its outcome): from then on the
+        idempotency record, not a fresh decision, determines what happens."""
+        spec = self.spec_for(tenant, tool)
+        return (
+            await self._idempotency.status(tenant.tenant_id, f"tool:{spec.name}", idempotency_key) is not None
+        )
+
     async def execute(
         self, tenant: TenantConfig, call: ToolCallRequest, *, allow_side_effects: bool
     ) -> ToolResult:

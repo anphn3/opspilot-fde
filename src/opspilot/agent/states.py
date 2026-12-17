@@ -47,7 +47,8 @@ TRANSITIONS: dict[RunState, frozenset[RunState]] = {
         }
     ),
     RunState.AWAITING_APPROVAL: frozenset({RunState.RESUMING, RunState.REJECTED, RunState.FAILED}),
-    RunState.RESUMING: frozenset({RunState.RESUMING, RunState.COMPLETED, RunState.FAILED}),
+    # RESUMING -> REJECTED: the system of record changed after approval, so the action is not executed.
+    RunState.RESUMING: frozenset({RunState.RESUMING, RunState.COMPLETED, RunState.REJECTED, RunState.FAILED}),
     RunState.COMPLETED: frozenset(),
     RunState.REJECTED: frozenset(),
     RunState.FAILED: frozenset(),

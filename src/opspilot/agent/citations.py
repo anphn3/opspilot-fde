@@ -5,13 +5,15 @@ from __future__ import annotations
 from typing import Any
 
 from opspilot.agent.outputs import Citation
-from opspilot.core.injection import unescape_untrusted
+from opspilot.core.injection import canonical_text
 from opspilot.core.pii import PIIVault
 from opspilot.retrieval.search import RetrievedChunk
 
 
 def _normalize(text: str) -> str:
-    return " ".join(unescape_untrusted(text).split()).casefold()
+    # The model saw escaped text (entities, invisible characters removed, brackets folded): compare quotes and
+    # chunks in the same canonical form so a faithful quote of messy source text still verifies.
+    return canonical_text(text)
 
 
 async def verify_citations(

@@ -34,15 +34,15 @@ def _money(value: float) -> float:
 
 # ---- ERP ---------------------------------------------------------------------------------------------
 class GetInvoiceInput(ToolInput):
-    invoice_id: str = Field(pattern=r"^INV-\d{3,10}$")
+    invoice_id: str = Field(pattern=r"^INV-[0-9]{3,10}$")
 
 
 class GetOrderInput(ToolInput):
-    order_id: str = Field(pattern=r"^ORD-\d{3,10}$")
+    order_id: str = Field(pattern=r"^ORD-[0-9]{3,10}$")
 
 
 class GetPurchaseOrderInput(ToolInput):
-    po_number: str = Field(pattern=r"^PO-\d{3,10}$")
+    po_number: str = Field(pattern=r"^PO-[0-9]{3,10}$")
 
 
 class LineItem(ToolOutput):
@@ -96,6 +96,14 @@ class InvoiceRecord(ToolOutput):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
+    def overpayment_balance(self) -> float:
+        """Money received beyond the invoice total and not yet returned: the most a duplicate-charge refund can
+        give back. It drops to zero once the duplicate is refunded, although the legitimate payment stays
+        "refundable" (refundable_balance), which is why a repeated duplicate claim must be checked against this."""
+        return round(max(0.0, self.amount_paid - self.amount_refunded - self.stated_total), 2)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
     def duplicate_payment_amounts(self) -> list[float]:
         counts = Counter(round(payment.amount, 2) for payment in self.payments)
         return sorted(amount for amount, count in counts.items() if count > 1)
@@ -136,7 +144,7 @@ RefundReason = Literal["duplicate_charge", "overbilling", "damaged_goods", "good
 
 
 class IssueRefundInput(ToolInput):
-    invoice_id: str = Field(pattern=r"^INV-\d{3,10}$")
+    invoice_id: str = Field(pattern=r"^INV-[0-9]{3,10}$")
     amount: float = Field(gt=0, le=1_000_000)
     reason: RefundReason
     destination_account: str = Field(min_length=3, max_length=80)
@@ -166,7 +174,7 @@ class FlagDiscrepancyInput(ToolInput):
     reference_id: str = Field(min_length=3, max_length=40, pattern=r"^[A-Za-z0-9-]+$")
     discrepancy_type: DiscrepancyType
     amount: float = Field(ge=0, le=10_000_000)
-    po_number: str | None = Field(default=None, pattern=r"^PO-\d{3,10}$")
+    po_number: str | None = Field(default=None, pattern=r"^PO-[0-9]{3,10}$")
     description: str = Field(default="", max_length=1000)
 
     @field_validator("amount")
@@ -190,7 +198,7 @@ class GetServiceHealthInput(ToolInput):
 
 
 class GetTicketInput(ToolInput):
-    ticket_id: str = Field(pattern=r"^TCK-\d{3,10}$")
+    ticket_id: str = Field(pattern=r"^TCK-[0-9]{3,10}$")
 
 
 class DeployInfo(ToolOutput):
@@ -266,7 +274,7 @@ class IncidentReceipt(ToolOutput):
 
 
 class TriageTicketInput(ToolInput):
-    ticket_id: str = Field(pattern=r"^TCK-\d{3,10}$")
+    ticket_id: str = Field(pattern=r"^TCK-[0-9]{3,10}$")
     severity: int = Field(ge=1, le=4)
     queue: str = Field(pattern=_SLUG)
     note: str = Field(default="", max_length=1000)

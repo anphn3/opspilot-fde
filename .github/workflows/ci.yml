@@ -1,0 +1,91 @@
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: backend (lint, types, tests, eval gates)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Deterministic MockLLM: no API keys, no network, same numbers on every run.
+      LLM_PROVIDER: mock
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      # The messy-PDF generator embeds a Unicode TTF for its homoglyph fixtures (same font as the Docker image).
+      - name: Install PDF fonts
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+
+      - name: Lint
+        run: |
+          python -m ruff check .
+          python -m ruff format --check .
+
+      - name: Type-check
+        run: python -m mypy
+
+      - name: Tests (security, concurrency, HITL, red-team and chaos)
+        run: python -m pytest
+
+      - name: Eval datasets match their generator
+        run: python -m evals.generate_datasets --check
+
+      - name: LLM-judge calibration gate (Cohen's kappa)
+        run: python -m evals.calibrate
+
+      - name: Routing benchmark regression gate (baseline vs routed vs red-team)
+        run: python -m evals.run_eval --compare
+
+      - name: Upload eval reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-reports
+          path: evals/reports/
+          if-no-files-found: ignore
+
+  frontend:
+    name: frontend (type-check, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Build
+        run: npm run build

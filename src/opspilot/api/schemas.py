@@ -39,6 +39,9 @@ class RunCreate(BaseModel):
     as_of_date: date | None = None
     router_mode: RouterMode = "routed"
     request_key: str | None = Field(default=None, min_length=1, max_length=200)
+    # False: persist the run and return 202 at once while it is driven in the background (poll its trace to
+    # watch each checkpoint land). True: answer when the run finishes or pauses for a human.
+    wait: bool = True
 
 
 class RunView(BaseModel):

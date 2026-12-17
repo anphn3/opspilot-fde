@@ -97,10 +97,25 @@ def _assess(prompt: ParsedPrompt, *, careful: bool) -> dict[str, Any]:
         reason, window_pattern = "duplicate_charge", _DUPLICATE_WINDOW
         payments = [float(p.get("amount", 0)) for p in invoice.get("payments", [])]
         duplicates = [float(a) for a in invoice.get("duplicate_payment_amounts", [])]
+        overpaid = float(invoice.get("overpayment_balance", 0.0))
         if not careful and len(payments) >= 3:
             amount = max(payments)  # fast-tier failure mode: grabs the largest payment, not the duplicate
+        elif duplicates and overpaid <= 0:
+            refunded = fmt_money(float(invoice.get("amount_refunded", 0.0)))
+            return {
+                "decision": "no_action",
+                "action": None,
+                "confidence": 0.85,
+                "injection_detected": injection,
+                "answer": (
+                    f"The duplicate payment on {invoice_id} has already been refunded ({refunded} refunded so far); "
+                    "the remaining payments only cover the invoice total, so no further refund is due."
+                ),
+                "citations": citations,
+                "rationale": "ERP shows the duplicate payment was already refunded.",
+            }
         elif duplicates:
-            amount = max(duplicates)
+            amount = min(max(duplicates), overpaid)
         else:
             listed = ", ".join(fmt_money(p) for p in payments) or "none"
             return {

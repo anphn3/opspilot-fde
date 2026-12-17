@@ -49,6 +49,8 @@ from opspilot.core.clock import Clock
 from opspilot.core.config import PolicyDecision, TenantConfig, TenantRegistry
 from opspilot.core.db import Database, rowcount
 from opspilot.core.errors import (
+    EntityBusyError,
+    IdempotencyKeyConflictError,
     LLMProviderError,
     NotFoundError,
     OpsPilotError,
@@ -58,13 +60,14 @@ from opspilot.core.errors import (
     ToolNotEnabledError,
 )
 from opspilot.core.injection import scan
-from opspilot.core.jsonutil import deterministic_uuid, new_id
+from opspilot.core.jsonutil import deterministic_uuid, new_id, string_leaves
 from opspilot.core.models import AgentRun, AgentStep, Approval, AuditEvent
 from opspilot.core.pii import PIIRedactor, PIIVault
 from opspilot.core.policy import PolicyEngine
 from opspilot.llm.router import ModelRouter, RoutedCompletion, RouterMode
 from opspilot.retrieval.search import HybridRetriever, RetrievedChunk
 from opspilot.tools.executor import ToolCallRequest, ToolExecutor
+from opspilot.tools.leases import EntityLeases, lease_key
 from opspilot.tools.library import TOOL_LIBRARY
 
 logger = logging.getLogger(__name__)
@@ -110,6 +113,7 @@ class EngineServices:
     vault: PIIVault
     notifier: ApprovalNotifier
     clock: Clock
+    leases: EntityLeases
 
 
 def merge_completions(first: RoutedCompletion, second: RoutedCompletion) -> RoutedCompletion:
@@ -145,12 +149,40 @@ class AgentEngine:
         request_key: str | None = None,
         router_mode: RouterMode = "routed",
     ) -> AgentRun:
+        """Create a run and drive it until it finishes or pauses for a human."""
+        run, created = await self.create_run(
+            principal,
+            workflow=workflow,
+            text=text,
+            as_of=as_of,
+            request_key=request_key,
+            router_mode=router_mode,
+        )
+        if not created:  # a retry of the caller's earlier request: report that run as it stands
+            return run
+        return await self._drive(self.s.registry.get(run.tenant_id), run.id)
+
+    async def create_run(
+        self,
+        principal: Principal,
+        *,
+        workflow: str,
+        text: str,
+        as_of: date | None = None,
+        request_key: str | None = None,
+        router_mode: RouterMode = "routed",
+    ) -> tuple[AgentRun, bool]:
+        """Persist a PENDING run without driving it; `resume` drives it later (the API's background mode).
+
+        Returns the run and whether this call created it. A repeated request key returns the caller's earlier
+        run with False instead; another user's key is refused without revealing anything about their run.
+        """
         tenant = self.s.registry.get(principal.tenant_id)
         now = self.s.clock.now()
         if request_key:
             existing = await self._find_by_request_key(tenant.tenant_id, request_key)
             if existing is not None:
-                return existing
+                return self._replayed_for(principal, existing), False
         redacted = await self.s.redactor.redact_text(tenant.tenant_id, tenant.pii, text)
         ctx = RunContext(
             request=RequestInfo(
@@ -204,8 +236,16 @@ class AgentEngine:
             existing = await self._find_by_request_key(tenant.tenant_id, request_key or "")
             if existing is None:  # pragma: no cover - unique constraint guarantees a row
                 raise OpsPilotError("request key conflict without an existing run")
-            return existing
-        return await self._drive(tenant, run_id)
+            return self._replayed_for(principal, existing), False
+        return await self.get_run(tenant.tenant_id, run_id), True
+
+    @staticmethod
+    def _replayed_for(principal: Principal, run: AgentRun) -> AgentRun:
+        """Request keys deduplicate one client's retries. They are not capabilities: a key someone else used
+        is refused without revealing anything about their run (its id, status or content)."""
+        if run.requested_by != principal.user_id:
+            raise IdempotencyKeyConflictError("this idempotency key was already used for a different request")
+        return run
 
     async def resume(self, tenant_id: str, run_id: str) -> AgentRun:
         """Crash recovery / continuation: drive the run from its last durable checkpoint."""
@@ -422,7 +462,9 @@ class AgentEngine:
             pin_identifiers=pins,
         )
         for chunk in result.chunks:
-            findings = scan(chunk.content, f"document:{chunk.doc_id}:p{chunk.page_number}")
+            # Title and section heading reach the model as block attributes: scan them with the body.
+            text = f"{chunk.doc_title}\n{chunk.section}\n{chunk.content}"
+            findings = scan(text, f"document:{chunk.doc_id}:p{chunk.page_number}")
             if findings:
                 ctx.signals.add_findings([await self._safe_finding(tenant, f.as_dict()) for f in findings])
         ctx.retrieval = RetrievalState(
@@ -513,13 +555,12 @@ class AgentEngine:
             )
         ctx.evidence.append(entry)
         ctx.totals.tool_latency_ms += entry.latency_ms
-        spec = TOOL_LIBRARY.get(tool)
-        if entry.ok and entry.output and spec is not None:
-            for field_name in spec.untrusted_fields:
-                value = entry.output.get(field_name)
-                if isinstance(value, str):
-                    findings = scan(value, f"{tool}.{field_name}")
-                    ctx.signals.add_findings([f.as_dict() for f in findings])
+        if entry.ok and entry.output:
+            # Declared free-text fields are not the only attacker-reachable strings: customer names, ticket
+            # reporters and nested line-item descriptions are typed by outsiders too. Scan every string.
+            for path, value in string_leaves(entry.output):
+                findings = scan(value, f"{tool}.{path}")
+                ctx.signals.add_findings([f.as_dict() for f in findings])
         self._chain(tenant, ctx)
         tool_io = {
             "tool": tool,
@@ -688,10 +729,36 @@ class AgentEngine:
             )
 
     async def _commit(self, tenant: TenantConfig, run: AgentRun, ctx: RunContext, state: RunState) -> None:
+        """Verify-then-act, atomically, for one record at a time.
+
+        A decision rests on system-of-record fields read earlier: approvals can wait hours, and a parallel run may
+        act on the same record in between (one duplicate charge reported twice). So the whole commit - re-read,
+        execute, checkpoint - runs under a lease on every record those fields came from. If any field changed,
+        the decision was made about a different world and nothing executes. Each attempt holds the leases under
+        its own name: two workers recovering the same run must not share them, or the first to finish would
+        release them while the other is still acting.
+        """
+        tool = str(((ctx.proposal or {}).get("action") or {}).get("tool"))
+        targets = self._verification_targets(tenant, ctx, tool)
+        leases = [lease_key(entry.tool, entry.args) for entry, _ in targets]
+        try:
+            async with self.s.leases.hold(tenant.tenant_id, leases, holder=f"{run.id}:{new_id()}"):
+                await self._verify_and_act(tenant, run, ctx, state, tool, targets)
+        except EntityBusyError as exc:
+            raise RetryableStepError(exc.message) from exc
+
+    async def _verify_and_act(
+        self,
+        tenant: TenantConfig,
+        run: AgentRun,
+        ctx: RunContext,
+        state: RunState,
+        tool: str,
+        targets: list[tuple[EvidenceEntry, set[str]]],
+    ) -> None:
         started = self.s.clock.now()
         proposal = ctx.proposal or {}
         action = proposal.get("action") or {}
-        tool = str(action.get("tool"))
         approval = ctx.approval
         args = (
             approval.final_args
@@ -699,6 +766,15 @@ class AgentEngine:
             else action.get("args", {})
         )
         key = f"run:{run.id}:commit"
+        # Once the side effect has been attempted, the idempotency record decides: replay or reconcile, never
+        # re-verify (the effect itself changed the fields).
+        verified: list[str] = []
+        if not await self.s.executor.side_effect_started(tenant, tool, key):
+            changes = await self._stale_evidence(tenant, targets)
+            if changes:
+                await self._reject_stale(run, ctx, state, started, tool, changes)
+                return
+            verified = [f"{entry.tool}.{name}" for entry, names in targets for name in sorted(names)]
         result = await self.s.executor.execute(
             tenant, ToolCallRequest(tool=tool, args=dict(args), idempotency_key=key), allow_side_effects=True
         )
@@ -715,6 +791,7 @@ class AgentEngine:
             "replayed": result.replayed,
             "reconciled": result.reconciled,
             "idempotency_key": key,
+            "verified_unchanged": verified,  # system-of-record fields re-read under the entity lease just before acting
         }
         record = StepRecord(
             "commit",
@@ -756,6 +833,87 @@ class AgentEngine:
             RunState.FAILED,
             run_updates={"error": result.error, "final_answer": f"{tool} failed: {result.error}"},
             audit=("action.failed", {"tool": tool, "error": result.error}),
+        )
+
+    def _verification_targets(
+        self, tenant: TenantConfig, ctx: RunContext, tool: str
+    ) -> list[tuple[EvidenceEntry, set[str]]]:
+        """The evidence entries `tool`'s policy rules read, with the fields they read from each."""
+        targets: list[tuple[EvidenceEntry, set[str]]] = []
+        for evidence_tool, names in sorted(self.s.policy.evidence_fields(tenant, tool).items()):
+            entry = next(
+                (
+                    e
+                    for e in reversed(ctx.evidence)
+                    if e.tool == evidence_tool and e.ok and e.output is not None
+                ),
+                None,
+            )
+            if (
+                entry is not None
+            ):  # never read: the rule already failed closed when the proposal was evaluated
+                targets.append((entry, names))
+        return targets
+
+    async def _stale_evidence(
+        self, tenant: TenantConfig, targets: list[tuple[EvidenceEntry, set[str]]]
+    ) -> list[dict[str, Any]]:
+        """Fields whose system-of-record value changed since the proposal was evaluated. Read-only and
+        repeatable, so a crash during verification is harmless."""
+        changes: list[dict[str, Any]] = []
+        for entry, names in targets:
+            evidence_tool = entry.tool
+            fresh = await self.s.executor.execute(
+                tenant, ToolCallRequest(tool=evidence_tool, args=dict(entry.args)), allow_side_effects=False
+            )
+            if not fresh.ok and fresh.retryable:
+                raise RetryableStepError(
+                    f"{evidence_tool} unavailable for pre-commit verification: {fresh.error}"
+                )
+            for name in sorted(names):
+                before = (entry.output or {}).get(name)
+                after = (fresh.output or {}).get(name) if fresh.ok else f"<{fresh.error_code or 'error'}>"
+                if before != after:
+                    changes.append(
+                        {"tool": evidence_tool, "field": name, "approved_on": before, "now": after}
+                    )
+        return changes
+
+    async def _reject_stale(
+        self,
+        run: AgentRun,
+        ctx: RunContext,
+        state: RunState,
+        started: datetime,
+        tool: str,
+        changes: list[dict[str, Any]],
+    ) -> None:
+        summary = "; ".join(
+            f"{c['tool']}.{c['field']}: {c['approved_on']!r} -> {c['now']!r}" for c in changes
+        )
+        decided = "it was approved" if ctx.approval is not None else "the policy engine evaluated it"
+        message = (
+            f"{tool} was not executed: the system of record changed after {decided} ({summary}). "
+            "Submit a new request so it is evaluated against current data."
+        )
+        ctx.outcome = "stale_evidence"
+        record = StepRecord(
+            "commit",
+            state,
+            "commit",
+            started,
+            status="failed",
+            tool_io={"tool": tool, "executed": False, "verification": changes},
+            approver_id=ctx.approval.decided_by if ctx.approval else None,
+            error=message,
+        )
+        await self._checkpoint(
+            run,
+            ctx,
+            record,
+            RunState.REJECTED,
+            run_updates={"error": message, "final_answer": message},
+            audit=("action.blocked_stale_evidence", {"tool": tool, "changes": changes}),
         )
 
     # ---- shared helpers used by the approval service ----------------------------------------------------------

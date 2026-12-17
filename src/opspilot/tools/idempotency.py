@@ -118,7 +118,7 @@ class IdempotencyStore:
         assert claim.record_id is not None
         record_id = claim.record_id
         if claim.takeover and reconcile is not None:
-            found = await reconcile()
+            found = await self._reconcile(record_id, reconcile)
             if found is not None:
                 await self._finish(record_id, "completed", response=found)
                 return IdempotencyOutcome(found, replayed=False, reconciled=True, attempts=claim.attempts)
@@ -128,7 +128,7 @@ class IdempotencyStore:
                 response = await operation()
             except AmbiguousOutcomeError:
                 if reconcile is not None:
-                    found = await reconcile()
+                    found = await self._reconcile(record_id, reconcile)
                     if found is not None:
                         await self._finish(record_id, "completed", response=found)
                         return IdempotencyOutcome(
@@ -153,6 +153,30 @@ class IdempotencyStore:
                 response, replayed=False, reconciled=False, attempts=claim.attempts + attempt - 1
             )
         raise AssertionError("unreachable")  # pragma: no cover
+
+    async def _reconcile(self, record_id: str, reconcile: Reconcile) -> dict[str, Any] | None:
+        try:
+            return await reconcile()
+        except ToolError as exc:
+            # The system of record cannot even be asked whether the write landed (it is down). Release the
+            # record as ambiguous - the next attempt reconciles first - instead of holding the lease until it
+            # expires and stalling every recovery attempt behind it.
+            await self._finish(record_id, "ambiguous", error=f"reconciliation lookup failed: {exc.message}")
+            raise
+
+    async def status(self, tenant_id: str, scope: str, key: str) -> str | None:
+        """State of the record for this key (in_progress / completed / failed / ambiguous), None if unused."""
+        async with self._db.read_session() as session:
+            found: str | None = (
+                await session.execute(
+                    select(IdempotencyRecord.status).where(
+                        IdempotencyRecord.tenant_id == tenant_id,
+                        IdempotencyRecord.scope == scope,
+                        IdempotencyRecord.key == key,
+                    )
+                )
+            ).scalar_one_or_none()
+        return found
 
     async def _claim(self, tenant_id: str, scope: str, key: str, request_hash: str) -> _Claim:
         now = self._clock.now()

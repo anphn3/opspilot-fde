@@ -29,6 +29,7 @@ def refund_context(
     reason: str = "duplicate_charge",
     refundable: float = 90.0,
     duplicates: tuple[float, ...] = (45.0,),
+    overpaid: float | None = None,
     mismatch: bool = False,
     injection: bool = False,
     evidence: bool = True,
@@ -38,6 +39,8 @@ def refund_context(
         "payment_method_token": "pm_visa_4417_brightline",
         "refundable_balance": refundable,
         "duplicate_payment_amounts": list(duplicates),
+        # As InvoiceRecord computes it: an unrefunded duplicate leaves exactly one extra payment outstanding.
+        "overpayment_balance": max(duplicates, default=0.0) if overpaid is None else overpaid,
         "total_mismatch": mismatch,
     }
     return {
@@ -76,6 +79,35 @@ def test_auto_approval_threshold_boundary(
 ) -> None:
     context = refund_context(amount, refundable=200.02, duplicates=(amount,))
     assert decide(registry, "acme-finops", "issue_refund", context, REFUND_TOOLS).decision == expected
+
+
+def test_a_duplicate_that_was_already_refunded_cannot_be_refunded_again(registry: TenantRegistry) -> None:
+    # After the $45 duplicate is refunded, the $45 legitimate payment is still "refundable" and the payment
+    # history still lists two $45 charges; only the overpayment shows nothing is left to give back.
+    context = refund_context(45.0, refundable=45.0, overpaid=0.0)
+    result = decide(registry, "acme-finops", "issue_refund", context, REFUND_TOOLS)
+    assert result.decision == PolicyDecision.BLOCK
+    assert "duplicate-already-refunded" in result.matched_rules
+
+
+def test_a_duplicate_refund_above_the_remaining_overpayment_needs_a_human(registry: TenantRegistry) -> None:
+    context = refund_context(
+        45.0, refundable=70.0, overpaid=25.0
+    )  # $20 of the duplicate was refunded earlier
+    result = decide(registry, "acme-finops", "issue_refund", context, REFUND_TOOLS)
+    assert result.decision == PolicyDecision.REQUIRE_APPROVAL
+    assert "duplicate-refund-within-overpayment" in result.matched_rules
+    outranked = {e.rule_id for e in result.evaluations if e.matched} - set(result.matched_rules)
+    assert "refund-auto-approve-small-verified" in outranked  # it matched, and REQUIRE_APPROVAL beat it
+
+
+def test_the_overpayment_rules_only_govern_duplicate_charge_refunds(registry: TenantRegistry) -> None:
+    context = refund_context(30.0, reason="damaged_goods", refundable=45.0, duplicates=(), overpaid=0.0)
+    result = decide(registry, "acme-finops", "issue_refund", context, REFUND_TOOLS)
+    assert result.decision == PolicyDecision.AUTO_APPROVE
+    assert not {"duplicate-already-refunded", "duplicate-refund-within-overpayment"} & set(
+        result.matched_rules
+    )
 
 
 @pytest.mark.parametrize(

@@ -7,20 +7,26 @@ Authorization model (enforced here and in the services, never in prompts):
   from the URL or body, so cross-tenant ids are simply "not found" (IDOR-safe);
 * runs are visible to their requester, approvers and `view_all_runs` roles; approvals need
   `approve`/`view_all_runs`; recovery needs `recover_runs`; raw PII is only revealed to
-  `reveal_pii` roles and every reveal is audited.
+  `reveal_pii` roles and every reveal is audited;
+* `/api/v1/dev/*` (the dashboard's persona catalog and demo presets) exists only while dev token
+  issuance is enabled, which production settings refuse.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Header, Query, Request
+from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from opspilot.agent.engine import AgentEngine
+from opspilot.api.demo import build_catalog, find_scenario, load_scenarios
 from opspilot.api.schemas import (
     ApprovalView,
     AuditView,
@@ -52,6 +58,51 @@ from opspilot.core.jsonutil import new_id
 from opspilot.core.models import AgentRun, Approval, AuditEvent
 from opspilot.mock_enterprise.app import build_mock_router
 from opspilot.services import Container, build_container
+
+logger = logging.getLogger(__name__)
+
+
+class BackgroundDrives:
+    """Drives runs created with `wait: false` off the request path.
+
+    A drive that dies with the process leaves its run at the last durable checkpoint, where
+    `POST /runs/{id}/recover` or the engine's recovery sweep resumes it: the state machine, not this task, is the
+    source of truth. Shutdown gives in-flight drives a grace period, then cancels the rest.
+    """
+
+    def __init__(self) -> None:
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    def start(self, engine: AgentEngine, tenant_id: str, run_id: str) -> None:
+        task = asyncio.create_task(self._drive(engine, tenant_id, run_id), name=f"drive-{run_id}")
+        self._tasks.add(task)
+        task.add_done_callback(self._finished)
+
+    @staticmethod
+    async def _drive(engine: AgentEngine, tenant_id: str, run_id: str) -> None:
+        try:
+            await engine.resume(tenant_id, run_id)
+        except Exception:  # the engine persists step failures itself; this only reaches infrastructure errors
+            logger.exception(
+                "background drive of run %s stopped; the run stays at its last checkpoint", run_id
+            )
+
+    def _finished(self, task: asyncio.Task[None]) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and (exc := task.exception()) is not None:
+            logger.error("background drive %s ended abruptly: %r", task.get_name(), exc)
+
+    @property
+    def active(self) -> int:
+        return len(self._tasks)
+
+    async def aclose(self, grace_s: float = 10.0) -> None:
+        if not self._tasks:
+            return
+        _, pending = await asyncio.wait(set(self._tasks), timeout=grace_s)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
 
 
 def get_container(request: Request) -> Container:
@@ -156,6 +207,14 @@ async def _approval_view(container: Container, principal: Principal, approval: A
     )
 
 
+def _report(container: Container, filename: str, missing: str) -> dict[str, Any]:
+    path = container.settings.reports_dir / filename
+    if not path.is_file():
+        raise NotFoundError(missing)
+    report: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return report
+
+
 async def _visible_run(container: Container, principal: Principal, run_id: str) -> AgentRun:
     run = await container.engine.get_run(principal.tenant_id, run_id)
     if not _can_view_run(principal, run):
@@ -166,6 +225,13 @@ async def _visible_run(container: Container, principal: Principal, run_id: str) 
 def create_app(container: Container | None = None) -> FastAPI:
     owned = container is None
     resolved = container or build_container()
+    drives = BackgroundDrives()
+    # Validated against the registry now, so a preset that no longer matches its tenant fails at startup.
+    scenarios = (
+        load_scenarios(resolved.settings.demo_scenarios_path, resolved.registry)
+        if resolved.settings.enable_dev_auth
+        else []
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -173,11 +239,13 @@ def create_app(container: Container | None = None) -> FastAPI:
         try:
             yield
         finally:
+            await drives.aclose()
             if owned:
                 await resolved.aclose()
 
     app = FastAPI(title="OpsPilot", version="0.1.0", lifespan=lifespan)
     app.state.container = resolved
+    app.state.drives = drives
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved.settings.cors_origins,
@@ -223,16 +291,33 @@ def create_app(container: Container | None = None) -> FastAPI:
         body: RunCreate,
         c: ContainerDep,
         principal: PrincipalDep,
+        response: Response,
         idempotency_key: Annotated[str | None, Header(max_length=200)] = None,
     ) -> RunView:
-        run = await c.engine.start_run(
+        key = body.request_key or idempotency_key
+        if body.wait:
+            run = await c.engine.start_run(
+                principal,
+                workflow=body.workflow,
+                text=body.text,
+                as_of=body.as_of_date,
+                request_key=key,
+                router_mode=body.router_mode,
+            )
+            return await _run_view(c, principal, run)
+        run, created = await c.engine.create_run(
             principal,
             workflow=body.workflow,
             text=body.text,
             as_of=body.as_of_date,
-            request_key=body.request_key or idempotency_key,
+            request_key=key,
             router_mode=body.router_mode,
         )
+        if created:
+            drives.start(c.engine, principal.tenant_id, run.id)
+            response.status_code = 202
+        else:  # a retry of an earlier request: nothing new was accepted
+            response.status_code = 200
         return await _run_view(c, principal, run)
 
     @app.get("/api/v1/runs", response_model=list[RunView])
@@ -381,10 +466,48 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     @app.get("/api/v1/evals/latest")
     async def latest_eval(c: ContainerDep, _: PrincipalDep) -> dict[str, Any]:
-        path = c.settings.reports_dir / "latest_benchmark.json"
-        if not path.is_file():
-            raise NotFoundError("no benchmark report yet; run `make eval-compare`")
-        report: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-        return report
+        return _report(c, "latest_benchmark.json", "no benchmark report yet; run `make eval-compare`")
+
+    @app.get("/api/v1/evals/calibration")
+    async def calibration_report(c: ContainerDep, _: PrincipalDep) -> dict[str, Any]:
+        return _report(c, "calibration.json", "no judge calibration report yet; run `make calibrate`")
+
+    # ---- dashboard demo affordances (dev auth only) ------------------------------------------------------
+    @app.get("/api/v1/dev/catalog")
+    async def dev_catalog(c: ContainerDep) -> dict[str, Any]:
+        """Tenants, personas and presets for the dashboard's persona switcher. Served without a token, like
+        dev token issuance itself, and only while dev auth is enabled."""
+        if not c.settings.enable_dev_auth:
+            raise NotFoundError("the demo catalog is disabled; use your identity provider")
+        return build_catalog(
+            c.registry,
+            scenarios,
+            llm_provider=c.router.provider,
+            mock_llm_behavior=c.settings.mock_llm_behavior if c.router.provider == "mock" else None,
+            mock_enterprise=c.settings.mount_mock_enterprise,
+        )
+
+    @app.post("/api/v1/dev/scenarios/{scenario_id}/prepare")
+    async def prepare_scenario(scenario_id: str, c: ContainerDep, principal: PrincipalDep) -> dict[str, Any]:
+        """Reset the caller's tenant in the mock ERP/ITSM to the preset's fixtures, so a demo can be replayed."""
+        if not (c.settings.enable_dev_auth and c.settings.mount_mock_enterprise):
+            raise NotFoundError("scenario preparation needs dev auth and the mock enterprise systems")
+        scenario = find_scenario(scenarios, scenario_id)
+        if scenario is None or scenario.tenant_id != principal.tenant_id:
+            raise NotFoundError("scenario not found")
+        c.mock_state.reset(scenario.tenant_id, scenario.fixture_overrides)
+        async with c.db.session() as session:
+            session.add(
+                AuditEvent(
+                    id=new_id(),
+                    tenant_id=principal.tenant_id,
+                    run_id=None,
+                    actor=principal.user_id,
+                    action="demo.scenario_prepared",
+                    details={"scenario_id": scenario.id, "overrides": sorted(scenario.fixture_overrides)},
+                    created_at=c.clock.now(),
+                )
+            )
+        return {"scenario_id": scenario.id, "tenant_id": scenario.tenant_id, "reset": True}
 
     return app

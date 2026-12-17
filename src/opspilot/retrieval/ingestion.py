@@ -31,6 +31,7 @@ HEADER_BAND = 0.075  # top 7.5% of the page
 FOOTER_BAND = 0.93  # bottom 7% of the page
 MICRO_FONT_PT = 5.0
 DEFAULT_MAX_CHARS = 900
+DEFAULT_MAX_PAGES = 2000  # a PDF claiming more pages is refused before any page is parsed
 _BOLD_MARKERS = ("bold", "black", "heavy", "semibold", "demi")
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
 _CID = re.compile(r"\(cid:\d+\)")
@@ -346,7 +347,9 @@ def build_chunks(
     ]
 
 
-def extract_pdf(path: Path, *, max_chars: int = DEFAULT_MAX_CHARS) -> ExtractionResult:
+def extract_pdf(
+    path: Path, *, max_chars: int = DEFAULT_MAX_CHARS, max_pages: int = DEFAULT_MAX_PAGES
+) -> ExtractionResult:
     if not path.is_file():
         return ExtractionResult(page_count=0, error=f"file not found: {path.name}")
     if path.stat().st_size == 0:
@@ -356,6 +359,10 @@ def extract_pdf(path: Path, *, max_chars: int = DEFAULT_MAX_CHARS) -> Extraction
     try:
         with pdfplumber.open(path) as pdf:
             page_count = len(pdf.pages)
+            if page_count > max_pages:
+                return ExtractionResult(
+                    page_count=page_count, error=f"too many pages: {page_count} (limit {max_pages})"
+                )
             for number, page in enumerate(pdf.pages, start=1):
                 blocks.extend(_extract_page(page, number, warnings))
     except Exception as exc:  # pdfminer raises a zoo of exception types on corrupt input

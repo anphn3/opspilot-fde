@@ -82,13 +82,15 @@ class ApprovalService:
         channel: str = "api",
     ) -> tuple[Approval, AgentRun]:
         tenant = self.s.registry.get(principal.tenant_id)
+        # Authorize before looking anything up: a caller without approval authority gets the same answer for a
+        # pending, a decided and a non-existent approval (no existence, status or decider oracle).
+        if not principal.has(Permission.APPROVE):
+            raise AuthorizationError("the approve permission is required")
         for _ in range(_MAX_ATTEMPTS):
             approval = await self.get(principal, approval_id)
             run = await self.engine.get_run(tenant.tenant_id, approval.run_id)
             if approval.status != "pending":
                 return await self._replay(tenant, principal, approval, run, decision, edited_args)
-            if not principal.has(Permission.APPROVE):
-                raise AuthorizationError("the approve permission is required")
             if run.status != RunState.AWAITING_APPROVAL:
                 # The approval and the run are read in separate snapshots. When a concurrent decision commits
                 # in between, the approval looks pending while the run has already moved on: re-read, so a

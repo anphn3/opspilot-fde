@@ -67,6 +67,12 @@ class IdempotencyInProgressError(ConflictError):
     code = "idempotency_in_progress"
 
 
+class EntityBusyError(ConflictError):
+    """Another run holds the lease on a system-of-record entity this run wants to act on."""
+
+    code = "entity_busy"
+
+
 class ToolError(OpsPilotError):
     """Base class for tool invocation failures."""
 

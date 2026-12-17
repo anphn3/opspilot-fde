@@ -42,6 +42,7 @@ MUTABLE_TABLES = (
     "approvals",
     "audit_events",
     "idempotency_records",
+    "entity_leases",
     "pii_vault",
     "agent_runs",
 )

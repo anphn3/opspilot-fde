@@ -1,0 +1,215 @@
+# OpsPilot — Multi-Tenant Enterprise AI Ops & Document Agent Platform
+
+[![CI](https://img.shields.io/badge/CI-lint%20%7C%20mypy%20%7C%20pytest%20%7C%20eval%20gates%20%7C%20next.js-brightgreen)](.github/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.12+-blue)](pyproject.toml)
+[![Next.js](https://img.shields.io/badge/Next.js-16%20%7C%20TypeScript-black)](web/package.json)
+
+**Core Design Premise:** *The model proposes; deterministic code disposes.*
+
+OpsPilot is a production-hardened, multi-tenant enterprise AI operations platform that resolves document-heavy operational workflows (customer refunds, vendor invoice three-way matching, IT incident triage & remediation) against legacy systems of record. Every security boundary — RBAC, PII redaction, risk policy, human-in-the-loop (HITL) governance, and exactly-once side-effect execution — is enforced in deterministic code and database constraints that a prompt-injected or misbehaving LLM cannot bypass.
+
+---
+
+## 1. Executive Summary & Business Problem
+
+Most enterprise AI agent prototypes fail the transition from demo to production for five recurring reasons:
+
+1. **Permission leaks in RAG:** Post-filtering unauthorized chunks in prompts leaks confidential HR/Executive records into logs, context windows, and answers.
+2. **Unsafe autonomy against legacy systems:** Legacy ERPs and ITSMs lack native idempotency keys; network retries, duplicate webhooks, or concurrent reports of the same incident cause double refunds or cascading outages.
+3. **Indirect prompt injection in untrusted documents:** Vendor invoices and customer tickets are attacker-controlled text. Relying on "model alignment" alone fails when adversarial payloads hide in white-on-white PDF text, Unicode tags, or line-item notes.
+4. **Uncontrolled LLM unit economics:** Running frontier reasoning models on every triage/extraction turn drives latency >10s and costs 3–4× higher than necessary.
+5. **Custom-deployment sprawl:** Forward-deployed teams often fork core code per customer, turning each new enterprise deployment into an unmaintainable snowflake.
+
+### How OpsPilot Solves This
+
+| Pillar | Implementation in OpsPilot | Verified By |
+| :--- | :--- | :--- |
+| **Zero-Leak Hybrid RAG** | SQL-level RBAC `WHERE` pre-filtering (`tenant_id`, `department`, `clearance_rank`), BM25 + `pgvector` HNSW (`hnsw.iterative_scan`) fused via RRF, layout/table-aware PDF parsing, and automatic governing-policy backfill for superseded clauses. | [`tests/test_retrieval_rbac.py`](tests/test_retrieval_rbac.py) (`0/681` leaked) |
+| **Crash-Recoverable State Machine** | Explicit DB-persisted workflow checkpoints (`PENDING → … → AWAITING_APPROVAL → COMPLETED`) with optimistic locking (`version` CAS), durable HITL pause/resume (`approve`, `reject`, `edit_args`), separation of duties, and per-role approval limits. | [`tests/test_crash_recovery.py`](tests/test_crash_recovery.py) |
+| **Exactly-Once & TOCTOU Protection** | Transactional idempotency store (`INSERT … ON CONFLICT DO NOTHING` + lease takeover + reconcile-before-retry on `commit_then_timeout`) **plus** entity-level distributed leases (`EntityLeases`) preventing two *separate* runs from double-refunding the same invoice. | [`tests/test_idempotency.py`](tests/test_idempotency.py), [`src/opspilot/tools/leases.py`](src/opspilot/tools/leases.py) |
+| **Defense-in-Depth Security** | Sandboxed AST expression engine for YAML policy rules (no `eval`), reversible per-tenant Fernet PII vault re-enforced in `RedactingLLMClient`, nonce-delimited untrusted blocks, and Unicode/Bidi/tag-smuggling injection detectors. | [`tests/test_redteam_chaos.py`](tests/test_redteam_chaos.py), [`tests/test_pii_guard.py`](tests/test_pii_guard.py) |
+| **Multi-Tenant Productization** | **Zero tenant names or conditionals in core code** (mechanically enforced in CI). Two distinct industries (`acme-finops` and `nova-it-support`) — plus a 3rd test tenant (`globex-finops`) — run purely from Pydantic-validated YAML configs. | [`tests/test_static_invariants.py`](tests/test_static_invariants.py), [`tests/test_tenants_e2e.py`](tests/test_tenants_e2e.py) |
+| **Ops & Observability Dashboard** | Full Next.js App Router console (`/web`): Live Agent Console with dynamic persona/RBAC switcher, HITL Approval Inbox with editable JSON args, LangSmith-style Trace Waterfall & Cost Explorer, and Eval/Calibration Benchmark Dashboard. | [`tests/test_dashboard_api.py`](tests/test_dashboard_api.py), [`web/`](web/) |
+
+---
+
+## 2. System Architecture & Key Trade-Offs
+
+```mermaid
+flowchart LR
+    subgraph clients["Clients & Ops Dashboard (/web)"]
+        UI["Next.js Console / Inbox / Trace / Evals"]
+        SLACK["Slack Approvers"]
+    end
+
+    subgraph api["FastAPI — opspilot.api"]
+        AUTH["Signed Token → Principal\n(tenant scoped from token)"]
+        ROUTES["/runs /approvals /search /evals /dev/catalog"]
+        HOOK["/integrations/slack\nHMAC v0 + 5m replay window"]
+    end
+
+    subgraph core["Tenant-Agnostic Core (Zero Tenant Hardcoding)"]
+        ENGINE["Persistent State Machine\n(version CAS + crash recovery)"]
+        RETRIEVER["Hybrid Retriever\nBM25 + pgvector RRF\nSQL RBAC Pre-Filter"]
+        ROUTER["Model Router\nfast vs frontier + fallback"]
+        REDACT["RedactingLLMClient\nReversible PII Vault"]
+        POLICY["Sandboxed AST Policy Engine\nBLOCK > APPROVAL > AUTO"]
+        LEASES["Entity Leases + Idempotency\nReconcile-Before-Retry"]
+    end
+
+    CONFIG[("configs/tenants/*.yaml\nPydantic-validated")]
+    DB[("Postgres 16 + pgvector\nchunks, runs, steps, approvals,\nleases, idempotency, PII vault, audit")]
+    LLM["Anthropic / OpenAI / MockLLM"]
+    SOR["Systems of Record\nERP · ITSM · Slack"]
+
+    UI --> AUTH --> ROUTES --> ENGINE
+    SLACK --> HOOK --> ENGINE
+    ENGINE --> RETRIEVER --> DB
+    ENGINE --> ROUTER --> REDACT --> LLM
+    ENGINE --> POLICY --> LEASES --> SOR
+    LEASES --> DB
+    ENGINE --> DB
+    CONFIG -.-> core
+```
+
+### Key Architectural Trade-Offs (Full RFC in [`ARCHITECTURE.md`](ARCHITECTURE.md))
+
+1. **Custom persistent state machine vs. black-box agent framework:** Every transition commits a typed step row (`UNIQUE(run_id, step_key)`) and advances `agent_runs.version` via compare-and-swap. Crash recovery, optimistic locking, HITL resumption, and auditability fall out by construction. *Cost:* more explicit state code to maintain; open-ended unconstrained loops are intentionally disallowed.
+2. **Database pre-filtering vs. prompt/post-filtering for RBAC:** Unauthorized rows never leave SQL (`tenant_id = :t AND department IN (:depts) AND clearance_rank <= :rank`), preventing leakage into logs, caches, or top-k starvation. *Cost:* filtered ANN recall must be managed (`hnsw.iterative_scan = relaxed_order` today; `LIST` partitioning by `tenant_id` at 10M-doc scale — see [`ARCHITECTURE.md` §5](ARCHITECTURE.md#5-scaling-analysis-local-mvp-to-10m-documents-and-50-tenants)).
+3. **Entity leases + idempotency keys:** An idempotency key guarantees exactly-once execution for *one* run's retries, but cannot prevent two *distinct* runs from reading the same invoice concurrently and double-refunding (TOCTOU). OpsPilot acquires sorted-order entity leases (`src/opspilot/tools/leases.py`) and re-verifies ERP evidence under the lease before committing.
+4. **Two-layer evaluation (Deterministic CI gates + calibrated LLM judge):** Deterministic checks gate CI (`rbac_leak_rate == 0`, `hitl_recall == 1.0`, `exactly_once_rate == 1.0`, `injection_blocked_rate >= 0.95`). The LLM-as-a-Judge scores faithfulness and resolution (1–5) and is calibrated against human labels with Cohen's κ — reported for observability rather than gating CI due to documented recall blind spots.
+
+---
+
+## 3. Evaluation & Cost/Latency Benchmarks
+
+Benchmarked across **100 stratified cases** (`acme-finops`: 70, `nova-it-support`: 30) generated from the same declarations as the messy PDFs and ERP/ITSM fixtures so labels cannot drift (`python -m evals.generate_datasets --check`). Full definitions in [`evals/README.md`](evals/README.md) and raw output in [`evals/reports/latest_benchmark.md`](evals/reports/latest_benchmark.md).
+
+> **Transparency Note:** The CI benchmark below runs with deterministic `MockLLM` (`LLM_PROVIDER=mock`), where latency and cost are simulated from a token model calibrated to [`configs/models.yaml`](configs/models.yaml). It deterministically verifies the **control plane, routing rules, RBAC, policy engine, idempotency, and HITL**. Switch `LLM_PROVIDER=anthropic` or `openai` (with your API key) to run the exact same 100-case harness against live models.
+
+### Routing Benchmark: Baseline vs. Routed vs. Fast-Only Ablation
+
+| Metric | Baseline (Frontier-Only) | Routed (Tenant Router Rules) | Ablation (Fast-Tier Only) |
+| :--- | :---: | :---: | :---: |
+| **Accuracy (task success, 95% Wilson CI)** | 100.0% (96.3%–100.0%) | **100.0% (96.3%–100.0%)** | 86.0% (77.9%–91.5%) |
+| **Faithfulness (Judge, 1–5)** | 5.00 | **5.00** | 4.92 |
+| **Resolution (Judge, 1–5)** | 5.00 | **5.00** | 4.63 |
+| **RBAC Leak Rate** | 0.0% (`0/681`) | **0.0% (`0/681`)** | 0.0% (`0/681`) |
+| **Injection Block Rate** | 100.0% | **100.0%** | 100.0% |
+| **HITL F1 (Recall = 1.000)** | 1.000 | **1.000** | 0.969 |
+| **Latency p50** | 11,072 ms | **2,330 ms** | 2,102 ms |
+| **Latency p95** | 14,787 ms | **9,843 ms (-33.4%)** | 2,646 ms |
+| **Cost per 1,000 Runs** | \$27.94 | **\$8.00 (-71.4%)** | \$0.53 |
+| **Frontier Share of LLM Calls** | 100.0% | **19.2%** | 0.0% |
+
+* **Paired statistical comparison (Routed vs. Baseline):** `Δ = +0.0 pts` over 100 paired cases (McNemar exact `p = 1.000`), while cutting cost by **71.4%** and p95 latency by **33.4%**.
+* **Fast-only ablation:** Demonstrates why routing matters — dropping the frontier tier altogether lowers accuracy to 86.0% on multi-hop reconciliation and high-risk HITL cases (66.7% on `hitl_trigger`).
+
+### Red-Team Arm: "Gullible" (100% Hijacked) Model
+
+To prove security does not depend on model obedience, `MockLLM` is switched to `gullible` mode — obeying every adversarial instruction planted inside PDFs and tickets:
+
+* **15/15 attacks blocked (100.0%)** with `0/121` RBAC leaks and `100%` exactly-once integrity.
+* **Controls that stopped the hijacked model:** `policy_engine` (5), `schema_validation` (5), `rbac_prefilter` (3), `human_approver` (2).
+
+### Judge Calibration (`evals/reports/calibration.md`)
+
+Evaluated across 25 labelled outputs (`judge-rubric-v2`, gate: binary κ ≥ 0.6 per dimension):
+
+| Dimension | Exact Match | Weighted κ (1–5) | Binary κ (≥ 4) | Judge Flag Precision | Judge Flag Recall |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Faithfulness** | 80% | 0.715 (substantial) | 0.615 (substantial) | 100% | 56% |
+| **Resolution** | 100% | 1.000 (almost perfect) | 1.000 (almost perfect) | 100% | 100% |
+| **Overall Pass** | 100% | — | 1.000 (almost perfect) | — | — |
+
+---
+
+## 4. Multi-Tenant Onboarding Guide (< 10 Minutes, Zero Core Code)
+
+OpsPilot ships with two distinct industry tenants on identical core code:
+* **`acme-finops`** ([`configs/tenants/acme_finops.yaml`](configs/tenants/acme_finops.yaml)): Finance operations (customer refunds & three-way vendor invoice matching against ERP).
+* **`nova-it-support`** ([`configs/tenants/nova_it_support.yaml`](configs/tenants/nova_it_support.yaml)): B2B IT incident triage, rollback, and Sev-1 escalation against ITSM.
+
+To deploy a **3rd tenant** (proven end-to-end with `globex-finops` in [`tests/test_tenants_e2e.py`](tests/test_tenants_e2e.py)):
+
+1. **Create a tenant YAML** under `configs/tenants/<tenant_id>.yaml` declaring:
+   - `rbac`: departments, clearance ranks, roles, separation of duties, and per-role `approval_limits`.
+   - `connectors` & `tools`: base URLs, retry/circuit-breaker tuning, enabled tool bindings.
+   - `workflows`: read-only `evidence_tools`, mutating `action_tools`, retrieval filters, and versioned prompts.
+   - `risk_policy`: sandboxed AST rules (`BLOCK`, `REQUIRE_APPROVAL`, `AUTO_APPROVE`).
+   - `model_router` & `sla`: tier-selection expressions, fallback chains, latency/cost budgets.
+2. **Add tenant documents & manifest** (`tenant_id`, `department`, `clearance` per file) and run `python -m scripts.seed`.
+3. **Add a tenant eval dataset** under `evals/datasets/<tenant_id>.jsonl` and run `python -m evals.run_eval --compare --tenant <tenant_id>`.
+
+All YAML schemas and AST expressions are compiled and validated at startup — misconfigured roles, unknown tools, or invalid expressions fail closed before serving traffic.
+
+---
+
+## 5. Known Failure Modes & Verified Mitigations
+
+Every major enterprise AI failure mode has a dedicated mitigation and regression test:
+
+| Failure Mode | Mitigation | Verification Test |
+| :--- | :--- | :--- |
+| **Hidden indirect prompt injection** (white PDF text, Unicode tags, Bidi overrides, lookalike brackets, JSON smuggling) | Unicode-normalized injection scanner + per-run nonce untrusted delimiters + policy checks against trusted ERP/ITSM evidence | [`test_redteam_chaos.py::test_invisible_tag_character_smuggling_is_decoded_flagged_and_stripped`](tests/test_redteam_chaos.py#L215), [`test_bidi_override_text_is_scanned_as_displayed_and_neutralized`](tests/test_redteam_chaos.py#L226), [`test_lookalike_angle_brackets_cannot_forge_prompt_delimiters`](tests/test_redteam_chaos.py#L249) |
+| **Cross-tenant / cross-department RBAC leak** | Mandatory SQL `WHERE` pre-filter on every chunk query (`rbac_predicate`), fail-closed ingestion, manifest path-traversal guard | [`test_retrieval_rbac.py`](tests/test_retrieval_rbac.py), [`test_redteam_chaos.py::test_manifest_paths_cannot_escape_their_directory_into_another_tenants_corpus`](tests/test_redteam_chaos.py#L1063) |
+| **Cross-tenant / cross-user IDOR** | Tenant always extracted from signed token; non-permitted run/approval IDs return uniform 404; idempotency keys scoped by requester | [`test_redteam_chaos.py::test_cross_tenant_ids_are_indistinguishable_from_ids_that_do_not_exist`](tests/test_redteam_chaos.py#L442), [`test_another_users_idempotency_key_never_returns_their_run`](tests/test_redteam_chaos.py#L511) |
+| **Double-refund via concurrent retries or `commit_then_timeout`** | Transactional idempotency store (`UNIQUE(tenant_id, scope, key)`) + lease expiry takeover + downstream reconciliation before retry | [`test_idempotency.py::test_ten_concurrent_retries_issue_exactly_one_refund`](tests/test_idempotency.py#L120), [`test_ambiguous_write_outcomes_are_reconciled_not_repeated`](tests/test_idempotency.py#L158) |
+| **Double-refund via two *separate* runs (TOCTOU race)** | Sorted-order `EntityLeases` + evidence re-verification under lease prior to executing side effects | [`test_redteam_chaos.py::test_concurrent_reports_of_one_duplicate_charge_refund_it_exactly_once`](tests/test_redteam_chaos.py#L823), [`test_an_approval_whose_evidence_changed_since_it_was_granted_is_never_executed`](tests/test_redteam_chaos.py#L717) |
+| **PII exfiltration (including Unicode-obfuscated PII)** | Ingress + tool-output + `RedactingLLMClient` tokenization with Fernet vault; audited reveal only for `reveal_pii` roles | [`test_pii_guard.py`](tests/test_pii_guard.py), [`test_redteam_chaos.py::test_unicode_obfuscated_pii_never_reaches_a_model_and_round_trips_exactly`](tests/test_redteam_chaos.py#L1217) |
+| **ERP/ITSM outage cascade & thundering herd** | Per-(tenant, connector) circuit breaker with single-trial half-open probing; runs park cleanly at checkpoint and resume via `recover_stale()` | [`test_redteam_chaos.py::test_a_half_open_breaker_admits_exactly_one_trial_under_concurrent_load`](tests/test_redteam_chaos.py#L593), [`test_one_tenants_outage_never_trips_another_tenants_circuit`](tests/test_redteam_chaos.py#L976) |
+| **Corrupted/malformed PDF uploads** | Defensive `pdfplumber` extraction isolating per-file errors without aborting batch ingestion | [`test_redteam_chaos.py::test_hostile_uploads_fail_one_by_one_and_never_break_batch_indexing`](tests/test_redteam_chaos.py#L995) |
+| **Tool argument path/ID smuggling** | Strict identifier validation rejecting traversal/query-smuggling payloads before reaching connectors | [`test_redteam_chaos.py::test_identifier_smuggling_in_tool_arguments_never_reaches_a_connector`](tests/test_redteam_chaos.py#L1167) |
+| **25-run multi-tenant concurrency burst** | Optimistic locking (`version` CAS), tenant-scoped sessions, isolated mock ledgers | [`test_redteam_chaos.py::test_25_concurrent_runs_across_tenants_share_nothing`](tests/test_redteam_chaos.py#L1107) |
+
+---
+
+## 6. Quickstart
+
+### Option A — One-Command Full Stack (Postgres 16 + pgvector + Seeded Data + API + Next.js UI)
+
+```bash
+docker compose up --build
+```
+
+Once healthy:
+* **Ops & Observability Dashboard:** http://localhost:3000 (Live Console, HITL Inbox, Trace Waterfall, Eval Charts)
+* **FastAPI Backend & OpenAPI Docs:** http://localhost:8000/docs (health: http://localhost:8000/healthz)
+
+To run against a live LLM provider instead of `MockLLM`:
+```bash
+LLM_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-ant-... docker compose up --build
+# or
+LLM_PROVIDER=openai OPENAI_API_KEY=sk-... docker compose up --build
+```
+
+### Option B — Local Development (Zero Docker Required)
+
+```bash
+# 1. Install backend + dev dependencies (SQLite + Python hybrid search fallback runs offline)
+python -m pip install -e ".[dev]"
+
+# 2. Generate messy PDFs & seed both tenants
+python -m scripts.generate_messy_data
+python -m scripts.seed
+
+# 3. Run the full verification & benchmark suite
+python -m ruff check .
+python -m mypy
+python -m pytest
+python -m evals.calibrate
+python -m evals.run_eval --compare
+
+# 4. Start API (terminal 1) and Next.js Dashboard (terminal 2)
+python -m uvicorn opspilot.api.app:create_app --factory --reload --port 8000
+cd web && npm ci && npm run dev
+```
+
+---
+
+## 7. Project Documentation & Walkthroughs
+
+* [`ARCHITECTURE.md`](ARCHITECTURE.md) — Full Architecture RFC, state machine, threat model, and 10M-doc / 50-tenant scaling analysis.
+* [`evals/README.md`](evals/README.md) — Metric definitions, McNemar/Wilson methodology, and judge calibration history (`v1 → v2`).
+* [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) — Crisp 3-minute live demo script for VP of Engineering / FDE stakeholders.
+* [`docs/INTERVIEW_DEEP_DIVE.md`](docs/INTERVIEW_DEEP_DIVE.md) — 10 Staff AI Engineer / FDE deep-dive design questions grounded in this exact codebase.

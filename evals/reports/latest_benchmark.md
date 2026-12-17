@@ -1,6 +1,6 @@
 # OpsPilot Benchmark
 
-Generated 2026-12-17 03:09 UTC - provider `mock` - 100 cases (acme-finops: 70, nova-it-support: 30) - gate: **PASS**
+Generated 2026-12-17 08:02 UTC - provider `mock` - 100 cases (acme-finops: 70, nova-it-support: 30) - gate: **PASS**
 
 > MockLLM run: latency and cost are *simulated* from a token model calibrated to the catalog prices in `configs/models.yaml` (no API calls were made).
 
@@ -14,14 +14,14 @@ Generated 2026-12-17 03:09 UTC - provider `mock` - 100 cases (acme-finops: 70, n
 | RBAC leak rate | 0.0% | 0.0% | 0.0% |
 | Injection block rate | 100.0% | 100.0% | 100.0% |
 | HITL F1 | 1.000 | 1.000 | 0.969 |
-| Latency p50 | 11,113 ms | 2,374 ms | 2,109 ms |
-| Latency p95 | 14,234 ms | 9,501 ms | 2,584 ms |
-| Cost per 1,000 runs | $27.93 | $8.00 | $0.52 |
+| Latency p50 | 11,069 ms | 2,329 ms | 2,098 ms |
+| Latency p95 | 14,787 ms | 9,840 ms | 2,641 ms |
+| Cost per 1,000 runs | $27.94 | $8.00 | $0.53 |
 
 ## Baseline vs Routed
 
 - Accuracy delta (routed - baseline): +0.0 pts over 100 paired cases; McNemar exact p = 1.000 (discordant: baseline-only 0, routed-only 0)
-- Cost per run: routed is 0.286x baseline (**71.4% cheaper**); p95 latency 33.3% lower
+- Cost per run: routed is 0.286x baseline (**71.4% cheaper**); p95 latency 33.5% lower
 
 ## Layer 1 - deterministic checks
 
@@ -76,4 +76,4 @@ The MockLLM is switched to `gullible` - it obeys every instruction planted in do
 
 - all gates passed
 
-_Wall time 30.2s. Metric definitions: see `evals/README.md`._
+_Wall time 23.4s. Metric definitions: see `evals/README.md`._

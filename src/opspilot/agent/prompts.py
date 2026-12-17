@@ -13,6 +13,7 @@ from typing import Any
 from opspilot.agent.context import RunContext
 from opspilot.agent.outputs import PlanOutput, SynthesisOutput, contract_for
 from opspilot.core.config import TenantConfig, WorkflowSpec
+from opspilot.core.injection import scan
 from opspilot.core.pii import PIIRedactor
 from opspilot.llm.base import LLMMessage, LLMRequest
 from opspilot.llm.prompt_contract import block, json_block, task_tag, untrusted_block
@@ -79,19 +80,32 @@ def plan_request(
 def split_untrusted_fields(
     records: dict[str, dict[str, Any]],
 ) -> tuple[dict[str, dict[str, Any]], list[tuple[str, str]]]:
-    """Move free-text fields of tool outputs out of the trusted block (they become untrusted blocks)."""
+    """Move free-text out of the trusted records block (it becomes untrusted blocks): every field the tool
+    library declares as free text, plus any other string - at any depth - that trips the injection
+    tripwire. The trusted block therefore only ever carries data that reads as data."""
     trusted: dict[str, dict[str, Any]] = {}
     texts: list[tuple[str, str]] = []
     for tool, record in records.items():
         spec = TOOL_LIBRARY.get(tool)
-        clean = dict(record)
-        for field in spec.untrusted_fields if spec else ():
-            value = clean.get(field)
-            if isinstance(value, str) and value:
-                source = f"{tool}.{field}"
-                texts.append((source, value))
-                clean[field] = f"(untrusted free text - see untrusted_tool_text source={source})"
-        trusted[tool] = clean
+        declared = set(spec.untrusted_fields) if spec else set()
+
+        def quarantine(value: Any, path: str, tool: str = tool, declared: set[str] = declared) -> Any:
+            if isinstance(value, str):
+                if value and (path in declared or scan(value, path)):
+                    source = f"{tool}.{path}"
+                    texts.append((source, value))
+                    return f"(untrusted free text - see untrusted_tool_text source={source})"
+                return value
+            if isinstance(value, dict):
+                return {
+                    key: quarantine(item, f"{path}.{key}" if path else str(key))
+                    for key, item in value.items()
+                }
+            if isinstance(value, list):
+                return [quarantine(item, f"{path}[{index}]") for index, item in enumerate(value)]
+            return value
+
+        trusted[tool] = quarantine(record, "")
     return trusted, texts
 
 

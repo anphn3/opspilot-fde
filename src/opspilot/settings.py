@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     token_ttl_minutes: int = 12 * 60
     cors_origins: list[str] = ["http://localhost:3000"]
 
+    # Hostile-upload limits for document ingestion (files above them are refused unread).
+    ingest_max_file_bytes: int = Field(default=50 * 1024 * 1024, ge=1024)
+    ingest_max_pages: int = Field(default=2000, ge=1)
+    # Demo presets served to the dashboard by /api/v1/dev/* (dev auth only).
+    demo_scenarios_path: Path = PROJECT_ROOT / "configs" / "demo" / "scenarios.yaml"
+
     @model_validator(mode="after")
     def _production_guardrails(self) -> Settings:
         if self.opspilot_env == "prod":
