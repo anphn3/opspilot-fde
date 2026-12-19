@@ -81,7 +81,7 @@ flowchart LR
 
     CONFIG[("configs/tenants/*.yaml\nPydantic-validated")]
     DB[("Postgres 16 + pgvector\nchunks, runs, steps, approvals,\nleases, idempotency, PII vault, audit")]
-    LLM["Anthropic / OpenAI / MockLLM"]
+    LLM["Anthropic / OpenAI / Gemini / MockLLM"]
     SOR["Systems of Record\nERP · ITSM · Slack"]
 
     UI --> AUTH --> ROUTES --> ENGINE
@@ -107,7 +107,7 @@ flowchart LR
 
 Benchmarked across **100 stratified cases** (`acme-finops`: 70, `nova-it-support`: 30) generated from the same declarations as the messy PDFs and ERP/ITSM fixtures so labels cannot drift (`python -m evals.generate_datasets --check`). Full definitions in [`evals/README.md`](evals/README.md) and raw output in [`evals/reports/latest_benchmark.md`](evals/reports/latest_benchmark.md).
 
-> **Transparency Note:** The CI benchmark below runs with deterministic `MockLLM` (`LLM_PROVIDER=mock`), where latency and cost are simulated from a token model calibrated to [`configs/models.yaml`](configs/models.yaml). It deterministically verifies the **control plane, routing rules, RBAC, policy engine, idempotency, and HITL**. Switch `LLM_PROVIDER=anthropic` or `openai` (with your API key) to run the exact same 100-case harness against live models.
+> **Transparency Note:** The CI benchmark below runs with deterministic `MockLLM` (`LLM_PROVIDER=mock`), where latency and cost are simulated from a token model calibrated to [`configs/models.yaml`](configs/models.yaml). It deterministically verifies the **control plane, routing rules, RBAC, policy engine, idempotency, and HITL**. Switch `LLM_PROVIDER=anthropic`, `openai` or `gemini` (with your API key) to run the exact same 100-case harness against live models.
 
 ### Routing Benchmark: Baseline vs. Routed vs. Fast-Only Ablation
 
@@ -203,7 +203,22 @@ To run against a live LLM provider instead of `MockLLM`:
 LLM_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-ant-... docker compose up --build
 # or
 LLM_PROVIDER=openai OPENAI_API_KEY=sk-... docker compose up --build
+# or (Google Gemini via the official google-genai SDK; local installs: pip install -e ".[gemini]")
+LLM_PROVIDER=gemini GEMINI_API_KEY=... docker compose up --build
 ```
+
+Each provider maps the same two routing tiers from [`configs/models.yaml`](configs/models.yaml): `fast` (`claude-haiku-5-5` / `gpt-5-mini` / `gemini-3.8-flash`) and `frontier` (`claude-opus-5-5` / `gpt-5` / `gemini-4-carbon`). Tenants pick tiers, never models, so switching providers needs no tenant change.
+
+### Option A′ — Prebuilt Images from GHCR (No Local Build)
+
+Every green push to `main` runs a `docker-cd` job after the `backend` and `frontend` gates pass. It publishes `ghcr.io/anphn3/opspilot-fde-api` and `ghcr.io/anphn3/opspilot-fde-web`, each tagged `:latest` plus an immutable `:sha-<commit>`. The job uses only the workflow's `GITHUB_TOKEN`, with `packages: write` scoped to that job, and GitHub Actions layer caching. No cloud account or registry secret is needed.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.ghcr.yml up
+# pin a build:  OPSPILOT_IMAGE_TAG=sha-<short-sha> docker compose -f docker-compose.yml -f docker-compose.ghcr.yml up
+```
+
+The web image is built with `NEXT_PUBLIC_API_URL=http://localhost:8000`. To serve the dashboard from another host, build it locally with that build arg.
 
 ### Option B — Local Development (Zero Docker Required)
 

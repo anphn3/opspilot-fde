@@ -9,6 +9,7 @@ x-opspilot-env: &opspilot-env
   MOCK_LLM_SLEEP_SCALE: ${MOCK_LLM_SLEEP_SCALE:-0.05}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
   # Tools make real HTTP calls to the mock ERP/ITSM/Slack mounted in the API (timeouts, retries, outages).
   CONNECTOR_TRANSPORT: http
   MOCK_ENTERPRISE_URL: http://localhost:8000

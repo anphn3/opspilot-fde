@@ -38,7 +38,7 @@ flowchart LR
 
     CONFIG[("configs/tenants/*.yaml<br/>validated at load")]
     DB[("Postgres + pgvector<br/>chunks, runs, steps, approvals,<br/>idempotency, PII vault, audit")]
-    LLM["Anthropic / OpenAI / MockLLM"]
+    LLM["Anthropic / OpenAI / Gemini / MockLLM"]
     SOR["Systems of record<br/>ERP, ITSM, Slack"]
 
     UI --> AUTH --> ROUTES --> ENGINE
@@ -59,7 +59,7 @@ flowchart LR
 | `opspilot.core` | Tenant config schema and registry, auth (principals, scopes, JWT), PII detection and vault, injection detection, the expression language, the risk policy engine, DB layer |
 | `opspilot.retrieval` | PDF ingestion (layout and table aware), chunking, embeddings, BM25, hybrid search, reranking |
 | `opspilot.agent` | State machine, step implementations, prompts, citations, approvals, Slack notifier, crash hooks |
-| `opspilot.llm` | Provider-neutral contracts, Anthropic and OpenAI adapters, deterministic MockLLM, router, redacting client |
+| `opspilot.llm` | Provider-neutral contracts, Anthropic, OpenAI and Gemini adapters, deterministic MockLLM, router, redacting client |
 | `opspilot.tools` | Tool library (Pydantic I/O), executor, idempotency store, HTTP connectors with circuit breakers |
 | `opspilot.mock_enterprise` | ERP/ITSM/Slack simulators with fault injection (500s, timeouts, commit-then-fail) |
 | `opspilot.api` | HTTP API, Slack interactivity |

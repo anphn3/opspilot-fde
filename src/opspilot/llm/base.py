@@ -1,4 +1,4 @@
-"""Provider-neutral request/response contracts. Every adapter (Anthropic, OpenAI, Mock) speaks these."""
+"""Provider-neutral request/response contracts. Every adapter (Anthropic, OpenAI, Gemini, Mock) speaks these."""
 
 from __future__ import annotations
 
@@ -34,7 +34,9 @@ class LLMRequest(BaseModel):
 class LLMUsage(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
-    reasoning_tokens: int = 0  # billed at output rates; already included in output_tokens for live providers
+    # Billed at output rates. Anthropic and OpenAI already include thinking in output_tokens (reasoning_tokens
+    # stays 0); Gemini reports it separately (thoughts_token_count), as does MockLLM's simulation.
+    reasoning_tokens: int = 0
 
     @property
     def billable_output_tokens(self) -> int:

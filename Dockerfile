@@ -17,7 +17,7 @@ WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src
 # Editable install: settings resolve configs/ and data/ relative to the source tree (/app).
-RUN pip install -e ".[anthropic,openai]"
+RUN pip install -e ".[anthropic,openai,gemini]"
 
 COPY configs ./configs
 COPY scripts ./scripts

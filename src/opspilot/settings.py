@@ -23,11 +23,12 @@ class Settings(BaseSettings):
     opspilot_env: Literal["dev", "test", "prod"] = "dev"
     database_url: str = f"sqlite+aiosqlite:///{(PROJECT_ROOT / 'data' / 'opspilot.db').as_posix()}"
 
-    llm_provider: Literal["mock", "anthropic", "openai"] = "mock"
+    llm_provider: Literal["mock", "anthropic", "openai", "gemini"] = "mock"
     mock_llm_behavior: Literal["faithful", "gullible", "chaos"] = "faithful"
     mock_llm_sleep_scale: float = Field(default=0.0, ge=0.0, le=10.0)
     anthropic_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None  # the SDK also reads GOOGLE_API_KEY
 
     tenants_dir: Path = PROJECT_ROOT / "configs" / "tenants"
     models_config_path: Path = PROJECT_ROOT / "configs" / "models.yaml"

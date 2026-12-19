@@ -10,6 +10,10 @@ providers:
   openai:
     fast: {model: gpt-5-mini, effort: low, max_tokens: 8192}
     frontier: {model: gpt-5, effort: medium, max_tokens: 16000}
+  gemini:
+    # effort -> thinking_config.thinking_level; structured_output -> response_json_schema
+    fast: {model: gemini-3.8-flash, effort: low, max_tokens: 8192, structured_output: true}
+    frontier: {model: gemini-4-carbon, effort: medium, max_tokens: 16000, structured_output: true}
 
 # USD per 1M tokens. Anthropic list prices (claude-haiku-5-5: prompts <= 100K tokens).
 # OpenAI prices are the published GPT-5 launch prices; verify before relying on them for budgeting.
@@ -21,6 +25,10 @@ pricing:
   claude-opus-4-8: {input: 5.00, output: 25.00}
   gpt-5-mini: {input: 0.25, output: 2.00}
   gpt-5: {input: 1.25, output: 10.00}
+  # Gemini Developer API standard tier (thinking tokens bill at the output rate). gemini-3.8-flash is listed at
+  # an introductory 0.75/3.75 through 2026-12-31; the catalog uses the standing price from 2027-01-01.
+  gemini-3.8-flash: {input: 1.50, output: 7.50}
+  gemini-4-carbon: {input: 4.00, output: 20.00}
   mock-fast: {input: 0.10, output: 0.50}       # mirrors claude-haiku-5-5
   mock-frontier: {input: 4.00, output: 20.00}  # mirrors claude-opus-5-5
 
