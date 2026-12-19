@@ -184,4 +184,6 @@ class HealthView(BaseModel):
     status: Literal["ok"] = "ok"
     database: str
     llm_provider: str
+    embedder: str
+    reranker: str
     tenants: list[str]

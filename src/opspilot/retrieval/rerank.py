@@ -1,18 +1,28 @@
-"""Pluggable rerankers applied to the fused candidate pool.
+"""Pluggable rerankers applied to the fused candidate pool (RERANKER_PROVIDER=keyword|cross_encoder|none).
 
-`KeywordCoverageReranker` is a cheap, deterministic stand-in for a cross-encoder: it blends the fused
-RRF score with query-term coverage and exact identifier hits (invoice numbers, service names), which
-is exactly where pure embedding similarity is weakest. Swap in a hosted cross-encoder by implementing
-`Reranker`.
+* `KeywordCoverageReranker` is a cheap, deterministic heuristic: it blends the fused RRF score with query-term
+  coverage and exact identifier hits (invoice numbers, service names). It keeps CI reproducible, but it only
+  sees shared words.
+* `CrossEncoderReranker` is a real cross-encoder (`Xenova/ms-marco-MiniLM-L-6-v2`, an ONNX export of the
+  MS MARCO MiniLM-L6 reranker) run locally on CPU by `fastembed`: it reads query and passage together and
+  scores relevance, which is what lets paraphrased questions find their passage. Optional extra
+  (`pip install opspilot[neural]`), imported lazily, weights (~80 MB) downloaded on first use.
+
+Rerankers only reorder the candidates that the RBAC-filtered retrieval already returned; they never widen it.
 """
 
 from __future__ import annotations
 
 import re
+import threading
 from collections.abc import Sequence
-from typing import Protocol, TypeVar
+from pathlib import Path
+from typing import Any, Protocol, TypeVar
 
+from opspilot.core.errors import ConfigError
 from opspilot.retrieval.tokenize import content_terms, normalize, raw_tokens
+
+DEFAULT_CROSS_ENCODER_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
 
 _IDENTIFIER = re.compile(r"^(?=.*\d)(?=.*[a-z])[a-z0-9]+(?:[-_.][a-z0-9]+)+$|^[a-z]+(?:-[a-z]+)+$")
 
@@ -64,3 +74,69 @@ class KeywordCoverageReranker:
             id_hit = 1.0 if query_ids and query_ids & identifiers(normalize(text)) else 0.0
             item.rerank_score = rrf_w * (item.rrf_score / top_rrf) + cov_w * coverage + id_w * id_hit
         return sorted(items, key=lambda item: (-(item.rerank_score or 0.0), -item.rrf_score))
+
+
+class CrossEncoderReranker:
+    """Scores every (query, candidate) pair with a cross-encoder and sorts by that score.
+
+    `max_candidates` bounds CPU cost: only the best candidates by fused RRF are scored, the rest keep their RRF
+    order behind them. The model loads lazily under a lock; a preloaded model object with fastembed's
+    `rerank(query, documents)` interface can be injected (tests use a stub).
+    """
+
+    def __init__(
+        self,
+        model_name: str = DEFAULT_CROSS_ENCODER_MODEL,
+        *,
+        cache_dir: Path | None = None,
+        threads: int | None = None,
+        max_candidates: int = 50,
+        model: Any | None = None,
+    ) -> None:
+        if max_candidates < 1:
+            raise ValueError("max_candidates must be at least 1")
+        self._model_name = model_name
+        self._cache_dir = cache_dir
+        self._threads = threads
+        self._max_candidates = max_candidates
+        self._model = model
+        self._lock = threading.Lock()
+
+    @property
+    def name(self) -> str:
+        return f"cross-encoder:{self._model_name}"
+
+    def _load(self) -> Any:
+        if self._model is not None:
+            return self._model
+        with self._lock:
+            if self._model is None:
+                try:
+                    from fastembed.rerank.cross_encoder import TextCrossEncoder
+                except ImportError as exc:
+                    raise ConfigError(
+                        "RERANKER_PROVIDER=cross_encoder requires the neural extra: "
+                        "pip install 'opspilot[neural]' (fastembed + ONNX Runtime)"
+                    ) from exc
+                supported = {m["model"] for m in TextCrossEncoder.list_supported_models()}
+                if self._model_name not in supported:
+                    raise ConfigError(f"fastembed does not provide cross-encoder {self._model_name!r}")
+                self._model = TextCrossEncoder(
+                    model_name=self._model_name,
+                    cache_dir=str(self._cache_dir) if self._cache_dir else None,
+                    threads=self._threads,
+                )
+        return self._model
+
+    def rerank(self, query: str, items: Sequence[R]) -> list[R]:
+        if not items:
+            return []
+        by_rrf = sorted(items, key=lambda item: -item.rrf_score)
+        head, tail = by_rrf[: self._max_candidates], by_rrf[self._max_candidates :]
+        scores = [float(score) for score in self._load().rerank(query, [i.text_for_ranking for i in head])]
+        if len(scores) != len(head):
+            raise ConfigError(f"{self.name} returned {len(scores)} scores for {len(head)} candidates")
+        for item, score in zip(head, scores, strict=True):
+            item.rerank_score = score
+        head.sort(key=lambda item: (-(item.rerank_score or 0.0), -item.rrf_score))
+        return head + tail

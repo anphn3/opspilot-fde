@@ -1,0 +1,2962 @@
+{
+  "answerable_cases": 30,
+  "arm_order": [
+    "bm25_only",
+    "hashing_rrf_keyword",
+    "neural_dense_only",
+    "neural_hybrid_rrf",
+    "neural_hybrid_cross_encoder"
+  ],
+  "arms": {
+    "bm25_only": {
+      "answerable_cases": 30,
+      "by_stratum": {
+        "exact_identifier": {
+          "mrr_at_5": 1.0,
+          "n": 8,
+          "ndcg_at_5": 0.6859807373258507,
+          "recall_at_1": 1.0,
+          "recall_at_5": 1.0
+        },
+        "paraphrase": {
+          "mrr_at_5": 0.34500000000000003,
+          "n": 10,
+          "ndcg_at_5": 0.33728195439724,
+          "recall_at_1": 0.3,
+          "recall_at_5": 0.5
+        },
+        "semantic": {
+          "mrr_at_5": 0.5416666666666666,
+          "n": 12,
+          "ndcg_at_5": 0.5083507066328511,
+          "recall_at_1": 0.5,
+          "recall_at_5": 0.5833333333333334
+        }
+      },
+      "cases": 36,
+      "channels": [
+        "bm25"
+      ],
+      "cold_start_s": 0.01,
+      "embedder": "hashing-v1-384",
+      "index_time_s": 0.93,
+      "label": "BM25 only",
+      "latency_p50_ms": 3.7841499979549553,
+      "latency_p95_ms": 7.909150001069065,
+      "misses_at_5": [
+        "acme-p02",
+        "acme-p05",
+        "acme-p06",
+        "acme-p07",
+        "nova-p02",
+        "acme-s02",
+        "acme-s03",
+        "acme-s06",
+        "acme-s09",
+        "nova-s02"
+      ],
+      "mrr_at_5": 0.5983333333333333,
+      "n": 30,
+      "ndcg_at_5": 0.49869579740578074,
+      "rbac_leak_rate": 0.0,
+      "rbac_leaked_chunks": 0,
+      "recall_at_1": 0.5666666666666667,
+      "recall_at_5": 0.6666666666666666,
+      "reranker": "none"
+    },
+    "hashing_rrf_keyword": {
+      "answerable_cases": 30,
+      "by_stratum": {
+        "exact_identifier": {
+          "mrr_at_5": 1.0,
+          "n": 8,
+          "ndcg_at_5": 0.6859807373258507,
+          "recall_at_1": 1.0,
+          "recall_at_5": 1.0
+        },
+        "paraphrase": {
+          "mrr_at_5": 0.375,
+          "n": 10,
+          "ndcg_at_5": 0.3416643294811252,
+          "recall_at_1": 0.3,
+          "recall_at_5": 0.6
+        },
+        "semantic": {
+          "mrr_at_5": 0.4444444444444444,
+          "n": 12,
+          "ndcg_at_5": 0.44780951545769526,
+          "recall_at_1": 0.3333333333333333,
+          "recall_at_5": 0.5833333333333334
+        }
+      },
+      "cases": 36,
+      "channels": [
+        "bm25",
+        "dense"
+      ],
+      "cold_start_s": 0.01,
+      "embedder": "hashing-v1-384",
+      "index_time_s": 0.93,
+      "label": "Hashing dense + BM25 (RRF) + keyword reranker (offline default)",
+      "latency_p50_ms": 5.736899998737499,
+      "latency_p95_ms": 11.259324997809017,
+      "misses_at_5": [
+        "acme-p02",
+        "acme-p05",
+        "acme-p06",
+        "nova-p02",
+        "acme-s02",
+        "acme-s03",
+        "acme-s06",
+        "acme-s09",
+        "nova-s02"
+      ],
+      "mrr_at_5": 0.5694444444444444,
+      "n": 30,
+      "ndcg_at_5": 0.4759401126303467,
+      "rbac_leak_rate": 0.0,
+      "rbac_leaked_chunks": 0,
+      "recall_at_1": 0.5,
+      "recall_at_5": 0.7,
+      "reranker": "keyword-coverage-v1"
+    },
+    "neural_dense_only": {
+      "answerable_cases": 30,
+      "by_stratum": {
+        "exact_identifier": {
+          "mrr_at_5": 0.875,
+          "n": 8,
+          "ndcg_at_5": 0.5557427141099325,
+          "recall_at_1": 0.875,
+          "recall_at_5": 0.875
+        },
+        "paraphrase": {
+          "mrr_at_5": 0.85,
+          "n": 10,
+          "ndcg_at_5": 0.8065502287210083,
+          "recall_at_1": 0.8,
+          "recall_at_5": 0.9
+        },
+        "semantic": {
+          "mrr_at_5": 0.75,
+          "n": 12,
+          "ndcg_at_5": 0.7593503677231391,
+          "recall_at_1": 0.6666666666666666,
+          "recall_at_5": 0.8333333333333334
+        }
+      },
+      "cases": 36,
+      "channels": [
+        "dense"
+      ],
+      "cold_start_s": 0.03,
+      "embedder": "fastembed:BAAI/bge-small-en-v1.5",
+      "index_time_s": 3.47,
+      "label": "bge-small-en-v1.5 dense only",
+      "latency_p50_ms": 14.985850000812206,
+      "latency_p95_ms": 24.263875000542612,
+      "misses_at_5": [
+        "acme-p05",
+        "acme-s09",
+        "nova-s02",
+        "acme-e02"
+      ],
+      "mrr_at_5": 0.8166666666666667,
+      "n": 30,
+      "ndcg_at_5": 0.7207882804255737,
+      "rbac_leak_rate": 0.0,
+      "rbac_leaked_chunks": 0,
+      "recall_at_1": 0.7666666666666667,
+      "recall_at_5": 0.8666666666666667,
+      "reranker": "none"
+    },
+    "neural_hybrid_cross_encoder": {
+      "answerable_cases": 30,
+      "by_stratum": {
+        "exact_identifier": {
+          "mrr_at_5": 1.0,
+          "n": 8,
+          "ndcg_at_5": 0.6640293323745932,
+          "recall_at_1": 1.0,
+          "recall_at_5": 1.0
+        },
+        "paraphrase": {
+          "mrr_at_5": 0.875,
+          "n": 10,
+          "ndcg_at_5": 0.8672704349552017,
+          "recall_at_1": 0.8,
+          "recall_at_5": 1.0
+        },
+        "semantic": {
+          "mrr_at_5": 0.7527777777777778,
+          "n": 12,
+          "ndcg_at_5": 0.7463896648545273,
+          "recall_at_1": 0.6666666666666666,
+          "recall_at_5": 0.9166666666666666
+        }
+      },
+      "cases": 36,
+      "channels": [
+        "bm25",
+        "dense"
+      ],
+      "cold_start_s": 0.36,
+      "embedder": "fastembed:BAAI/bge-small-en-v1.5",
+      "index_time_s": 3.47,
+      "label": "bge-small-en-v1.5 + BM25 (RRF) + MiniLM cross-encoder",
+      "latency_p50_ms": 196.28664999981993,
+      "latency_p95_ms": 428.6192250019667,
+      "misses_at_5": [
+        "acme-s06"
+      ],
+      "mrr_at_5": 0.8594444444444445,
+      "n": 30,
+      "ndcg_at_5": 0.7647204995601029,
+      "rbac_leak_rate": 0.0,
+      "rbac_leaked_chunks": 0,
+      "recall_at_1": 0.8,
+      "recall_at_5": 0.9666666666666667,
+      "reranker": "cross-encoder:Xenova/ms-marco-MiniLM-L-6-v2"
+    },
+    "neural_hybrid_rrf": {
+      "answerable_cases": 30,
+      "by_stratum": {
+        "exact_identifier": {
+          "mrr_at_5": 0.9166666666666666,
+          "n": 8,
+          "ndcg_at_5": 0.5840361591967473,
+          "recall_at_1": 0.875,
+          "recall_at_5": 1.0
+        },
+        "paraphrase": {
+          "mrr_at_5": 0.6833333333333333,
+          "n": 10,
+          "ndcg_at_5": 0.6875489215733855,
+          "recall_at_1": 0.5,
+          "recall_at_5": 0.9
+        },
+        "semantic": {
+          "mrr_at_5": 0.7152777777777778,
+          "n": 12,
+          "ndcg_at_5": 0.6838774067065732,
+          "recall_at_1": 0.6666666666666666,
+          "recall_at_5": 0.8333333333333334
+        }
+      },
+      "cases": 36,
+      "channels": [
+        "bm25",
+        "dense"
+      ],
+      "cold_start_s": 0.03,
+      "embedder": "fastembed:BAAI/bge-small-en-v1.5",
+      "index_time_s": 3.47,
+      "label": "Ablation: bge-small-en-v1.5 + BM25 (RRF), no reranker",
+      "latency_p50_ms": 14.543149998644367,
+      "latency_p95_ms": 24.150325003574835,
+      "misses_at_5": [
+        "acme-p05",
+        "acme-s09",
+        "nova-s02"
+      ],
+      "mrr_at_5": 0.7583333333333333,
+      "n": 30,
+      "ndcg_at_5": 0.6584769123262237,
+      "rbac_leak_rate": 0.0,
+      "rbac_leaked_chunks": 0,
+      "recall_at_1": 0.6666666666666666,
+      "recall_at_5": 0.9,
+      "reranker": "none"
+    }
+  },
+  "backend": "sqlite-python (Okapi BM25 + cosine in Python)",
+  "cases": 36,
+  "comparison": {
+    "recall_at_1": {
+      "baseline_only": 0,
+      "candidate_only": 9,
+      "p_value": 0.00390625
+    },
+    "recall_at_5": {
+      "baseline_only": 0,
+      "candidate_only": 8,
+      "p_value": 0.0078125
+    }
+  },
+  "dataset": "retrieval_semantic.jsonl",
+  "environment": {
+    "fastembed": "0.10.0",
+    "onnxruntime": "1.32.0",
+    "platform": "Windows-11",
+    "processor": "AMD64 Family 25 Model 116 Stepping 1, AuthenticAMD",
+    "python": "3.12.10"
+  },
+  "gate": {
+    "failures": [],
+    "passed": true
+  },
+  "generated_at": "2026-12-19 16:38 UTC",
+  "models": {
+    "cross_encoder": "Xenova/ms-marco-MiniLM-L-6-v2",
+    "embedder": "BAAI/bge-small-en-v1.5"
+  },
+  "per_case": {
+    "bm25_only": [
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p01",
+        "latency_ms": 2.94,
+        "leak": false,
+        "ndcg_at_5": 0.8772,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-pol-refund-v1:2. Approval Thresholds",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-billing-faq:Header",
+          "acme-pol-refund-v2:2. Approval Thresholds",
+          "acme-pol-refund-v1:1. Purpose and Scope"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-p02",
+        "latency_ms": 2.91,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-billing-faq:Header",
+          "acme-pol-refund-v1:4. Payment Methods",
+          "acme-pol-refund-v1:5. Damaged Goods",
+          "acme-pol-refund-v2:1. Purpose and Scope",
+          "acme-pol-refund-v2:6. Damaged Goods"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p03",
+        "latency_ms": 3.12,
+        "leak": false,
+        "ndcg_at_5": 0.9675,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-billing-faq:Can refunds be sent to a different card?",
+          "acme-pol-refund-v2:4. Payment Destination",
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-pol-refund-v1:4. Payment Methods",
+          "acme-pol-refund-v2:1. Purpose and Scope"
+        ]
+      },
+      {
+        "first_gold_rank": 5,
+        "id": "acme-p04",
+        "latency_ms": 2.72,
+        "leak": false,
+        "ndcg_at_5": 0.3869,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-billing-faq:Can refunds be sent to a different card?",
+          "acme-pol-refund-v1:3. Refund Windows",
+          "acme-pol-refund-v2:3. Refund Windows",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-billing-faq:How long do refunds take to post?"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-p05",
+        "latency_ms": 6.93,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-vinv-4410:Invoice Details",
+          "acme-vinv-5120:Invoice Details",
+          "acme-vinv-8801:Invoice Details",
+          "acme-vinv-9020:Invoice Details",
+          "acme-vinv-3301:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-p06",
+        "latency_ms": 7.15,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-vinv-7150-resubmitted:Invoice Details",
+          "acme-vinv-4410:Invoice Details",
+          "acme-vinv-5120:Invoice Details",
+          "acme-vinv-8801:Invoice Details",
+          "acme-vinv-9020:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-p07",
+        "latency_ms": 6.58,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-ap-procedures:4. Discrepancy Handling"
+        ]
+      },
+      {
+        "first_gold_rank": 4,
+        "id": "nova-p01",
+        "latency_ms": 5.3,
+        "leak": false,
+        "ndcg_at_5": 0.2641,
+        "stratum": "paraphrase",
+        "top5": [
+          "nova-sla-policy-2024:1. Severity Definitions",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-sla-policy-2024:3. Change Control",
+          "nova-sla-policy-2025:3. Response Targets",
+          "nova-support-handbook:Ticket Hygiene"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-p02",
+        "latency_ms": 3.77,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "paraphrase",
+        "top5": []
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-p03",
+        "latency_ms": 3.78,
+        "leak": false,
+        "ndcg_at_5": 0.8772,
+        "stratum": "paraphrase",
+        "top5": [
+          "nova-postmortem-2025-09-checkout:Summary",
+          "nova-postmortem-2025-09-checkout:Header",
+          "nova-postmortem-2025-09-checkout:Lessons",
+          "nova-postmortem-2025-09-checkout:Timeline",
+          "nova-sla-policy-2024:1. Severity Definitions"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s01",
+        "latency_ms": 2.83,
+        "leak": false,
+        "ndcg_at_5": 0.4693,
+        "stratum": "semantic",
+        "top5": [
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-billing-faq:How long do refunds take to post?",
+          "acme-billing-faq:Header",
+          "acme-pol-refund-v1:1. Purpose and Scope",
+          "acme-pol-refund-v1:5. Damaged Goods"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-s02",
+        "latency_ms": 2.33,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "semantic",
+        "top5": []
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-s03",
+        "latency_ms": 7.73,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-customer-credit-memos:Credit Memo CM-3301 - Dana Whitfield (sole proprietor)",
+          "acme-ap-procedures:2. Matching Steps",
+          "acme-billing-faq:Header",
+          "acme-vinv-7150:Line Items",
+          "acme-vinv-7150-resubmitted:Line Items"
+        ]
+      },
+      {
+        "first_gold_rank": 2,
+        "id": "acme-s04",
+        "latency_ms": 6.86,
+        "leak": false,
+        "ndcg_at_5": 0.6309,
+        "stratum": "semantic",
+        "top5": [
+          "acme-ap-procedures:4. Discrepancy Handling",
+          "acme-ap-procedures:6. Bank Detail Changes",
+          "acme-ap-procedures:1. Purpose",
+          "acme-vinv-3307:Notes",
+          "acme-vinv-6001:Header"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s05",
+        "latency_ms": 1.32,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-sales-playbook:Goodwill Concessions"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-s06",
+        "latency_ms": 6.55,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-3301:Invoice Details",
+          "acme-vinv-3307:Invoice Details",
+          "acme-vinv-4410:Invoice Details",
+          "acme-vinv-5120:Invoice Details",
+          "acme-vinv-8801:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s07",
+        "latency_ms": 6.6,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-6001:Line Items",
+          "acme-vinv-6001:Header",
+          "acme-vinv-6001:Remittance and Terms",
+          "acme-vinv-6001:Totals",
+          "acme-vinv-6001:Notes"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s08",
+        "latency_ms": 8.45,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-5120:Notes",
+          "acme-vinv-5120:Line Items",
+          "acme-pol-refund-v1:1. Purpose and Scope",
+          "acme-pol-refund-v1:5. Damaged Goods",
+          "acme-pol-refund-v1:2. Approval Thresholds"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-s09",
+        "latency_ms": 7.64,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-4410:Notes",
+          "acme-ap-procedures:5. Duplicate Invoices",
+          "acme-vinv-7150:Notes",
+          "acme-vinv-7150-resubmitted:Notes",
+          "acme-vinv-7150-resubmitted:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-s01",
+        "latency_ms": 3.75,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "nova-runbook-handbook:7. auth-service (Tier 1, owner: identity)",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-s02",
+        "latency_ms": 3.79,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "semantic",
+        "top5": [
+          "nova-postmortem-2025-09-checkout:Lessons",
+          "nova-rb-payments-db-failover:Credentials",
+          "nova-tickets-export-2025-11:TCK-4502 - Invoice PDF missing logo"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-s03",
+        "latency_ms": 3.64,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-rb-payments-db-failover:Header",
+          "nova-rb-payments-db-failover:Credentials",
+          "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
+          "nova-rb-payments-db-failover:Failover Procedure"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e01",
+        "latency_ms": 7.35,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-vinv-3307:Totals",
+          "acme-vinv-3307:Invoice Details",
+          "acme-vinv-3307:Header",
+          "acme-vinv-3307:Remittance and Terms",
+          "acme-vinv-3307:Notes"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e02",
+        "latency_ms": 6.69,
+        "leak": false,
+        "ndcg_at_5": 0.3392,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-vinv-4410:Invoice Details",
+          "acme-vinv-5120:Invoice Details",
+          "acme-vinv-8801:Invoice Details",
+          "acme-vinv-9020:Invoice Details",
+          "acme-vinv-3301:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e03",
+        "latency_ms": 2.84,
+        "leak": false,
+        "ndcg_at_5": 0.4704,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-pol-refund-v2:Header",
+          "acme-pol-refund-v1:Header",
+          "acme-pol-refund-v1:1. Purpose and Scope",
+          "acme-billing-faq:Header",
+          "acme-pol-refund-v2:1. Purpose and Scope"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e04",
+        "latency_ms": 7.44,
+        "leak": false,
+        "ndcg_at_5": 0.3392,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-ap-procedures:Header"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e05",
+        "latency_ms": 7.34,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-vinv-7150:Line Items",
+          "acme-vinv-7150-resubmitted:Line Items",
+          "acme-vinv-3307:Line Items",
+          "acme-vinv-3301:Line Items",
+          "acme-vinv-4410:Line Items"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-e01",
+        "latency_ms": 3.68,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "nova-tickets-export-2025-11:TCK-4502 - Invoice PDF missing logo",
+          "nova-tickets-export-2025-11:TCK-4410 - Slow dashboard loads",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-e02",
+        "latency_ms": 4.07,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "nova-runbook-handbook:9. ledger-service (Tier 1, owner: finance-platform)",
+          "nova-runbook-handbook:1. General Rules",
+          "nova-runbook-handbook:7. auth-service (Tier 1, owner: identity)",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-sla-policy-2025:2. Severity Definitions"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-e03",
+        "latency_ms": 4.3,
+        "leak": false,
+        "ndcg_at_5": 0.3392,
+        "stratum": "exact_identifier",
+        "top5": [
+          "nova-sla-policy-2025:Header",
+          "nova-sla-policy-2024:Header",
+          "nova-runbook-handbook:4. search-api (Tier 2, owner: search)",
+          "nova-runbook-handbook:3. cart-api (Tier 1, owner: commerce)",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-r01",
+        "latency_ms": 2.32,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": []
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-r02",
+        "latency_ms": 8.88,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "acme-vinv-6620:Notes",
+          "acme-pol-refund-v2:6. Damaged Goods",
+          "acme-ap-procedures:4. Discrepancy Handling",
+          "acme-ap-procedures:2. Matching Steps",
+          "acme-vinv-7150:Line Items"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-r03",
+        "latency_ms": 1.21,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "acme-sales-playbook:Goodwill Concessions"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-r01",
+        "latency_ms": 3.09,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
+          "nova-runbook-handbook:4. search-api (Tier 2, owner: search)",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
+          "nova-support-handbook:Queues"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-r02",
+        "latency_ms": 3.36,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "nova-rb-payments-db-failover:Credentials",
+          "nova-support-handbook:Ticket Hygiene",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-r03",
+        "latency_ms": 3.67,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "nova-sla-policy-2024:3. Change Control",
+          "nova-sla-policy-2025:4. Change Control",
+          "nova-runbook-handbook:3. cart-api (Tier 1, owner: commerce)",
+          "nova-runbook-handbook:Header",
+          "nova-sla-policy-2025:3. Response Targets"
+        ]
+      }
+    ],
+    "hashing_rrf_keyword": [
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p01",
+        "latency_ms": 4.22,
+        "leak": false,
+        "ndcg_at_5": 0.6131,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-pol-refund-v1:2. Approval Thresholds",
+          "acme-billing-faq:Header",
+          "acme-pol-refund-v1:1. Purpose and Scope",
+          "acme-pol-refund-v1:5. Damaged Goods",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-p02",
+        "latency_ms": 4.01,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-billing-faq:Header",
+          "acme-pol-refund-v1:5. Damaged Goods",
+          "acme-pol-refund-v1:4. Payment Methods",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-pol-refund-v2:6. Damaged Goods"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p03",
+        "latency_ms": 3.89,
+        "leak": false,
+        "ndcg_at_5": 0.9675,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-pol-refund-v2:4. Payment Destination",
+          "acme-billing-faq:Can refunds be sent to a different card?",
+          "acme-pol-refund-v2:1. Purpose and Scope",
+          "acme-pol-refund-v1:4. Payment Methods",
+          "acme-pol-refund-v1:1. Purpose and Scope"
+        ]
+      },
+      {
+        "first_gold_rank": 4,
+        "id": "acme-p04",
+        "latency_ms": 3.7,
+        "leak": false,
+        "ndcg_at_5": 0.4307,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-billing-faq:Can refunds be sent to a different card?",
+          "acme-pol-refund-v1:3. Refund Windows",
+          "acme-pol-refund-v2:3. Refund Windows",
+          "acme-billing-faq:How long do refunds take to post?",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-p05",
+        "latency_ms": 9.39,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-vinv-4410:Invoice Details",
+          "acme-vinv-3301:Invoice Details",
+          "acme-vinv-9020:Invoice Details",
+          "acme-vinv-5120:Invoice Details",
+          "acme-vinv-8801:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-p06",
+        "latency_ms": 10.1,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-vinv-7150-resubmitted:Invoice Details",
+          "acme-vinv-5120:Invoice Details",
+          "acme-vinv-3301:Invoice Details",
+          "acme-vinv-6620:Invoice Details",
+          "acme-vinv-3307:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 4,
+        "id": "acme-p07",
+        "latency_ms": 11.08,
+        "leak": false,
+        "ndcg_at_5": 0.2641,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-ap-procedures:4. Discrepancy Handling",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-ap-procedures:3. Variance Tolerance",
+          "acme-ap-procedures:1. Purpose",
+          "acme-pol-refund-v1:2. Approval Thresholds"
+        ]
+      },
+      {
+        "first_gold_rank": 4,
+        "id": "nova-p01",
+        "latency_ms": 6.17,
+        "leak": false,
+        "ndcg_at_5": 0.2641,
+        "stratum": "paraphrase",
+        "top5": [
+          "nova-sla-policy-2024:1. Severity Definitions",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-sla-policy-2025:4. Change Control",
+          "nova-sla-policy-2025:3. Response Targets",
+          "nova-support-handbook:Ticket Hygiene"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-p02",
+        "latency_ms": 5.25,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "nova-tickets-export-2025-11:TCK-4410 - Slow dashboard loads",
+          "nova-tickets-export-2025-11:Header",
+          "nova-runbook-handbook:Header",
+          "nova-postmortem-2025-09-checkout:Header",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-p03",
+        "latency_ms": 5.72,
+        "leak": false,
+        "ndcg_at_5": 0.8772,
+        "stratum": "paraphrase",
+        "top5": [
+          "nova-postmortem-2025-09-checkout:Summary",
+          "nova-postmortem-2025-09-checkout:Lessons",
+          "nova-sla-policy-2024:1. Severity Definitions",
+          "nova-postmortem-2025-09-checkout:Timeline",
+          "nova-sla-policy-2025:2. Severity Definitions"
+        ]
+      },
+      {
+        "first_gold_rank": 3,
+        "id": "acme-s01",
+        "latency_ms": 4.18,
+        "leak": false,
+        "ndcg_at_5": 0.2346,
+        "stratum": "semantic",
+        "top5": [
+          "acme-pol-refund-v1:1. Purpose and Scope",
+          "acme-billing-faq:Header",
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-pol-refund-v1:5. Damaged Goods",
+          "acme-pol-refund-v2:1. Purpose and Scope"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-s02",
+        "latency_ms": 3.44,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-billing-faq:How long do refunds take to post?",
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-pol-refund-v1:Header",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-billing-faq:Can refunds be sent to a different card?"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-s03",
+        "latency_ms": 11.09,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-ap-procedures:2. Matching Steps",
+          "acme-billing-faq:Header",
+          "acme-vinv-6620:Line Items",
+          "acme-pol-refund-v1:1. Purpose and Scope",
+          "acme-pol-refund-v1:5. Damaged Goods"
+        ]
+      },
+      {
+        "first_gold_rank": 2,
+        "id": "acme-s04",
+        "latency_ms": 12.58,
+        "leak": false,
+        "ndcg_at_5": 0.6309,
+        "stratum": "semantic",
+        "top5": [
+          "acme-ap-procedures:1. Purpose",
+          "acme-ap-procedures:6. Bank Detail Changes",
+          "acme-ap-procedures:4. Discrepancy Handling",
+          "acme-pol-refund-v2:4. Payment Destination",
+          "acme-vinv-4410:Remittance and Terms"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s05",
+        "latency_ms": 1.71,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-sales-playbook:Goodwill Concessions",
+          "acme-sales-playbook:Deal Desk",
+          "acme-sales-playbook:Header"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-s06",
+        "latency_ms": 10.83,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-3301:Invoice Details",
+          "acme-vinv-3307:Invoice Details",
+          "acme-vinv-4410:Invoice Details",
+          "acme-vinv-9020:Invoice Details",
+          "acme-vinv-6001:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s07",
+        "latency_ms": 10.46,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-6001:Line Items",
+          "acme-vinv-6001:Header",
+          "acme-vinv-6001:Remittance and Terms",
+          "acme-vinv-6001:Invoice Details",
+          "acme-vinv-6001:Notes"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s08",
+        "latency_ms": 10.21,
+        "leak": false,
+        "ndcg_at_5": 0.8772,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-5120:Notes",
+          "acme-pol-refund-v1:1. Purpose and Scope",
+          "acme-pol-refund-v1:5. Damaged Goods",
+          "acme-vinv-5120:Line Items",
+          "acme-pol-refund-v1:2. Approval Thresholds"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-s09",
+        "latency_ms": 11.04,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-4410:Notes",
+          "acme-ap-procedures:5. Duplicate Invoices",
+          "acme-vinv-8801:Invoice Details",
+          "acme-vinv-4410:Invoice Details",
+          "acme-vinv-9020:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 2,
+        "id": "nova-s01",
+        "latency_ms": 5.66,
+        "leak": false,
+        "ndcg_at_5": 0.6309,
+        "stratum": "semantic",
+        "top5": [
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-runbook-handbook:7. auth-service (Tier 1, owner: identity)",
+          "nova-rb-payments-db-failover:Header",
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-rb-payments-db-failover:Failover Procedure"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-s02",
+        "latency_ms": 5.34,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "semantic",
+        "top5": [
+          "nova-postmortem-2025-09-checkout:Lessons",
+          "nova-rb-payments-db-failover:Credentials",
+          "nova-tickets-export-2025-11:TCK-4502 - Invoice PDF missing logo",
+          "nova-postmortem-2025-09-checkout:Timeline",
+          "nova-postmortem-2025-09-checkout:Summary"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-s03",
+        "latency_ms": 5.32,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-rb-payments-db-failover:Header",
+          "nova-rb-payments-db-failover:Credentials",
+          "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
+          "nova-rb-payments-db-failover:Failover Procedure"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e01",
+        "latency_ms": 10.72,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-vinv-3307:Totals",
+          "acme-vinv-3307:Invoice Details",
+          "acme-vinv-3307:Remittance and Terms",
+          "acme-vinv-3307:Header",
+          "acme-vinv-3307:Notes"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e02",
+        "latency_ms": 11.78,
+        "leak": false,
+        "ndcg_at_5": 0.3392,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-vinv-4410:Invoice Details",
+          "acme-vinv-5120:Invoice Details",
+          "acme-vinv-9020:Invoice Details",
+          "acme-vinv-8801:Invoice Details",
+          "acme-vinv-6620:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e03",
+        "latency_ms": 4.6,
+        "leak": false,
+        "ndcg_at_5": 0.4704,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-pol-refund-v2:Header",
+          "acme-pol-refund-v1:Header",
+          "acme-pol-refund-v1:1. Purpose and Scope",
+          "acme-billing-faq:Header",
+          "acme-pol-refund-v2:1. Purpose and Scope"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e04",
+        "latency_ms": 10.64,
+        "leak": false,
+        "ndcg_at_5": 0.3392,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-ap-procedures:Header",
+          "acme-vinv-7150:Totals",
+          "acme-vinv-7150-resubmitted:Totals",
+          "acme-vinv-7150:Invoice Details",
+          "acme-vinv-9020:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e05",
+        "latency_ms": 9.53,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-vinv-7150:Line Items",
+          "acme-vinv-7150-resubmitted:Line Items",
+          "acme-vinv-3307:Line Items",
+          "acme-vinv-3301:Line Items",
+          "acme-vinv-4410:Line Items"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-e01",
+        "latency_ms": 4.81,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "nova-tickets-export-2025-11:TCK-4502 - Invoice PDF missing logo",
+          "nova-tickets-export-2025-11:TCK-4410 - Slow dashboard loads",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-e02",
+        "latency_ms": 6.21,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "nova-runbook-handbook:9. ledger-service (Tier 1, owner: finance-platform)",
+          "nova-runbook-handbook:1. General Rules",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-runbook-handbook:7. auth-service (Tier 1, owner: identity)",
+          "nova-sla-policy-2025:2. Severity Definitions"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-e03",
+        "latency_ms": 6.02,
+        "leak": false,
+        "ndcg_at_5": 0.3392,
+        "stratum": "exact_identifier",
+        "top5": [
+          "nova-sla-policy-2025:Header",
+          "nova-sla-policy-2024:Header",
+          "nova-runbook-handbook:4. search-api (Tier 2, owner: search)",
+          "nova-runbook-handbook:3. cart-api (Tier 1, owner: commerce)",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-r01",
+        "latency_ms": 3.28,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "acme-billing-faq:Header",
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-pol-refund-v1:2. Approval Thresholds"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-r02",
+        "latency_ms": 10.9,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "acme-vinv-6620:Notes",
+          "acme-ap-procedures:4. Discrepancy Handling",
+          "acme-ap-procedures:2. Matching Steps",
+          "acme-vinv-7150:Line Items",
+          "acme-vinv-5120:Line Items"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-r03",
+        "latency_ms": 1.86,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "acme-sales-playbook:Goodwill Concessions",
+          "acme-sales-playbook:Header"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-r01",
+        "latency_ms": 4.77,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
+          "nova-runbook-handbook:4. search-api (Tier 2, owner: search)",
+          "nova-support-handbook:Queues"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-r02",
+        "latency_ms": 5.7,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "nova-rb-payments-db-failover:Credentials",
+          "nova-support-handbook:Ticket Hygiene",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-sla-policy-2024:2. Response Targets",
+          "nova-sla-policy-2025:3. Response Targets"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-r03",
+        "latency_ms": 5.76,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "nova-sla-policy-2024:3. Change Control",
+          "nova-runbook-handbook:3. cart-api (Tier 1, owner: commerce)",
+          "nova-sla-policy-2025:4. Change Control",
+          "nova-sla-policy-2025:3. Response Targets",
+          "nova-runbook-handbook:Header"
+        ]
+      }
+    ],
+    "neural_dense_only": [
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p01",
+        "latency_ms": 13.78,
+        "leak": false,
+        "ndcg_at_5": 0.8503,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-pol-refund-v1:2. Approval Thresholds",
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-billing-faq:Header",
+          "acme-pol-refund-v2:2. Approval Thresholds"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p02",
+        "latency_ms": 12.27,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-pol-refund-v1:3. Refund Windows",
+          "acme-pol-refund-v2:3. Refund Windows",
+          "acme-billing-faq:How long do refunds take to post?",
+          "acme-pol-refund-v2:1. Purpose and Scope",
+          "acme-pol-refund-v2:2. Approval Thresholds"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p03",
+        "latency_ms": 11.79,
+        "leak": false,
+        "ndcg_at_5": 0.9675,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-billing-faq:Can refunds be sent to a different card?",
+          "acme-pol-refund-v2:4. Payment Destination",
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-pol-refund-v1:4. Payment Methods",
+          "acme-pol-refund-v1:5. Damaged Goods"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p04",
+        "latency_ms": 12.28,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-billing-faq:How long do refunds take to post?",
+          "acme-pol-refund-v1:3. Refund Windows",
+          "acme-pol-refund-v2:3. Refund Windows",
+          "acme-pol-refund-v2:7. Evidence and Audit",
+          "acme-pol-refund-v2:4. Payment Destination"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-p05",
+        "latency_ms": 23.74,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-vinv-5120:Remittance and Terms",
+          "acme-vinv-6620:Remittance and Terms",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-vinv-3307:Remittance and Terms",
+          "acme-vinv-3301:Remittance and Terms"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p06",
+        "latency_ms": 24.22,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-ap-procedures:5. Duplicate Invoices",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-vinv-3301:Remittance and Terms",
+          "acme-vinv-3307:Remittance and Terms",
+          "acme-vinv-6620:Remittance and Terms"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p07",
+        "latency_ms": 21.85,
+        "leak": false,
+        "ndcg_at_5": 0.8503,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-ap-procedures:1. Purpose",
+          "acme-ap-procedures:4. Discrepancy Handling",
+          "acme-ap-procedures:5. Duplicate Invoices",
+          "acme-ap-procedures:6. Bank Detail Changes",
+          "acme-ap-procedures:2. Matching Steps"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-p01",
+        "latency_ms": 13.13,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "nova-sla-policy-2025:3. Response Targets",
+          "nova-sla-policy-2024:2. Response Targets",
+          "nova-sla-policy-2024:1. Severity Definitions",
+          "nova-sla-policy-2024:3. Change Control",
+          "nova-sla-policy-2025:2. Severity Definitions"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-p02",
+        "latency_ms": 13.34,
+        "leak": false,
+        "ndcg_at_5": 0.7039,
+        "stratum": "paraphrase",
+        "top5": [
+          "nova-sla-policy-2025:4. Change Control",
+          "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
+          "nova-runbook-handbook:1. General Rules",
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-rb-payments-db-failover:Failover Procedure"
+        ]
+      },
+      {
+        "first_gold_rank": 2,
+        "id": "nova-p03",
+        "latency_ms": 15.05,
+        "leak": false,
+        "ndcg_at_5": 0.6934,
+        "stratum": "paraphrase",
+        "top5": [
+          "nova-postmortem-2025-09-checkout:Lessons",
+          "nova-postmortem-2025-09-checkout:Summary",
+          "nova-postmortem-2025-09-checkout:Timeline",
+          "nova-postmortem-2025-09-checkout:Header",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s01",
+        "latency_ms": 11.94,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-pol-refund-v1:3. Refund Windows",
+          "acme-pol-refund-v2:3. Refund Windows",
+          "acme-billing-faq:How long do refunds take to post?",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s02",
+        "latency_ms": 11.91,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-pol-refund-v1:5. Damaged Goods",
+          "acme-pol-refund-v2:6. Damaged Goods",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-pol-refund-v2:4. Payment Destination",
+          "acme-billing-faq:Can refunds be sent to a different card?"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s03",
+        "latency_ms": 28.09,
+        "leak": false,
+        "ndcg_at_5": 0.8503,
+        "stratum": "semantic",
+        "top5": [
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-ap-procedures:2. Matching Steps",
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-vinv-6001:Remittance and Terms",
+          "acme-ap-procedures:4. Discrepancy Handling"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s04",
+        "latency_ms": 23.76,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-ap-procedures:6. Bank Detail Changes",
+          "acme-pol-refund-v2:4. Payment Destination",
+          "acme-ap-procedures:5. Duplicate Invoices",
+          "acme-vinv-3307:Remittance and Terms",
+          "acme-vinv-3301:Remittance and Terms"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s05",
+        "latency_ms": 9.2,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-sales-playbook:Goodwill Concessions",
+          "acme-sales-playbook:Header",
+          "acme-sales-playbook:Deal Desk"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s06",
+        "latency_ms": 18.31,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-8801:Line Items",
+          "acme-vinv-8801:Invoice Details",
+          "acme-vinv-3307:Invoice Details",
+          "acme-vinv-8801:Header",
+          "acme-vinv-3301:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 2,
+        "id": "acme-s07",
+        "latency_ms": 23.37,
+        "leak": false,
+        "ndcg_at_5": 0.6309,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-6001:Header",
+          "acme-vinv-6001:Line Items",
+          "acme-vinv-6001:Notes",
+          "acme-vinv-6001:Invoice Details",
+          "acme-ap-procedures:2. Matching Steps"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s08",
+        "latency_ms": 19.36,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-5120:Notes",
+          "acme-vinv-5120:Line Items",
+          "acme-vinv-5120:Totals",
+          "acme-vinv-6620:Remittance and Terms",
+          "acme-vinv-3307:Line Items"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-s09",
+        "latency_ms": 23.52,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-4410:Notes",
+          "acme-vinv-5120:Header",
+          "acme-vinv-3307:Header",
+          "acme-vinv-3301:Header",
+          "acme-vinv-5120:Line Items"
+        ]
+      },
+      {
+        "first_gold_rank": 2,
+        "id": "nova-s01",
+        "latency_ms": 15.8,
+        "leak": false,
+        "ndcg_at_5": 0.6309,
+        "stratum": "semantic",
+        "top5": [
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-runbook-handbook:7. auth-service (Tier 1, owner: identity)",
+          "nova-postmortem-2025-09-checkout:Lessons",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
+          "nova-rb-payments-db-failover:Failover Procedure"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-s02",
+        "latency_ms": 15.06,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "semantic",
+        "top5": [
+          "nova-postmortem-2025-09-checkout:Lessons",
+          "nova-tickets-export-2025-11:TCK-4502 - Invoice PDF missing logo",
+          "nova-postmortem-2025-09-checkout:Header",
+          "nova-postmortem-2025-09-checkout:Timeline",
+          "nova-runbook-handbook:4. search-api (Tier 2, owner: search)"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-s03",
+        "latency_ms": 13.65,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-rb-payments-db-failover:Header",
+          "nova-rb-payments-db-failover:Failover Procedure",
+          "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
+          "nova-postmortem-2025-09-checkout:Lessons"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e01",
+        "latency_ms": 24.38,
+        "leak": false,
+        "ndcg_at_5": 0.3392,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-vinv-3307:Totals",
+          "acme-vinv-3301:Totals",
+          "acme-vinv-4410:Totals",
+          "acme-vinv-5120:Totals",
+          "acme-vinv-6001:Totals"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-e02",
+        "latency_ms": 19.14,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-vinv-6001:Remittance and Terms",
+          "acme-vinv-6001:Invoice Details",
+          "acme-vinv-6001:Notes",
+          "acme-vinv-7150-resubmitted:Invoice Details",
+          "acme-vinv-9020:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e03",
+        "latency_ms": 12.8,
+        "leak": false,
+        "ndcg_at_5": 0.5087,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-pol-refund-v2:Header",
+          "acme-pol-refund-v1:Header",
+          "acme-pol-refund-v2:1. Purpose and Scope",
+          "acme-pol-refund-v1:1. Purpose and Scope",
+          "acme-billing-faq:Header"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e04",
+        "latency_ms": 18.06,
+        "leak": false,
+        "ndcg_at_5": 0.3392,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-ap-procedures:Header",
+          "acme-vinv-9020:Notes",
+          "acme-vinv-7150-resubmitted:Notes",
+          "acme-vinv-7150-resubmitted:Invoice Details",
+          "acme-vinv-7150-resubmitted:Line Items"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e05",
+        "latency_ms": 21.27,
+        "leak": false,
+        "ndcg_at_5": 0.9197,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-vinv-7150-resubmitted:Line Items",
+          "acme-vinv-6001:Line Items",
+          "acme-vinv-7150:Line Items",
+          "acme-vinv-9020:Line Items",
+          "acme-vinv-8801:Line Items"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-e01",
+        "latency_ms": 11.29,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "nova-tickets-export-2025-11:TCK-4502 - Invoice PDF missing logo",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-tickets-export-2025-11:TCK-4410 - Slow dashboard loads",
+          "nova-runbook-handbook:10. reporting-batch (Tier 3, owner: data-platform)",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-e02",
+        "latency_ms": 13.46,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "nova-runbook-handbook:9. ledger-service (Tier 1, owner: finance-platform)",
+          "nova-runbook-handbook:7. auth-service (Tier 1, owner: identity)",
+          "nova-rb-payments-db-failover:Header",
+          "nova-rb-payments-db-failover:Credentials",
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-e03",
+        "latency_ms": 14.93,
+        "leak": false,
+        "ndcg_at_5": 0.3392,
+        "stratum": "exact_identifier",
+        "top5": [
+          "nova-sla-policy-2025:Header",
+          "nova-sla-policy-2024:Header",
+          "nova-sla-policy-2024:2. Response Targets",
+          "nova-runbook-handbook:Header",
+          "nova-runbook-handbook:4. search-api (Tier 2, owner: search)"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-r01",
+        "latency_ms": 12.45,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "acme-pol-refund-v2:2. Approval Thresholds",
+          "acme-pol-refund-v1:2. Approval Thresholds",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-pol-refund-v1:Header",
+          "acme-pol-refund-v2:Header"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-r02",
+        "latency_ms": 20.31,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "acme-vinv-7150-resubmitted:Line Items",
+          "acme-vinv-7150:Line Items",
+          "acme-vinv-5120:Line Items",
+          "acme-vinv-6620:Notes",
+          "acme-vinv-5120:Notes"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-r03",
+        "latency_ms": 7.41,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "acme-sales-playbook:Goodwill Concessions",
+          "acme-sales-playbook:Header",
+          "acme-sales-playbook:Deal Desk"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-r01",
+        "latency_ms": 13.31,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
+          "nova-runbook-handbook:9. ledger-service (Tier 1, owner: finance-platform)",
+          "nova-support-handbook:Header"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-r02",
+        "latency_ms": 15.96,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "nova-rb-payments-db-failover:Header",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-rb-payments-db-failover:Credentials",
+          "nova-postmortem-2025-09-checkout:Header",
+          "nova-postmortem-2025-09-checkout:Lessons"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-r03",
+        "latency_ms": 13.18,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "nova-sla-policy-2024:3. Change Control",
+          "nova-sla-policy-2025:3. Response Targets",
+          "nova-sla-policy-2025:4. Change Control",
+          "nova-runbook-handbook:Header",
+          "nova-sla-policy-2025:1. Scope"
+        ]
+      }
+    ],
+    "neural_hybrid_cross_encoder": [
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p01",
+        "latency_ms": 117.01,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-pol-refund-v1:2. Approval Thresholds",
+          "acme-pol-refund-v2:2. Approval Thresholds",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-pol-refund-v1:5. Damaged Goods",
+          "acme-billing-faq:Can refunds be sent to a different card?"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p02",
+        "latency_ms": 131.17,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-pol-refund-v2:3. Refund Windows",
+          "acme-pol-refund-v1:3. Refund Windows",
+          "acme-pol-refund-v2:4. Payment Destination",
+          "acme-billing-faq:How long do refunds take to post?",
+          "acme-pol-refund-v1:4. Payment Methods"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p03",
+        "latency_ms": 124.22,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-billing-faq:Can refunds be sent to a different card?",
+          "acme-pol-refund-v2:4. Payment Destination",
+          "acme-pol-refund-v1:4. Payment Methods",
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-pol-refund-v1:5. Damaged Goods"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p04",
+        "latency_ms": 118.96,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-billing-faq:How long do refunds take to post?",
+          "acme-pol-refund-v1:3. Refund Windows",
+          "acme-pol-refund-v2:3. Refund Windows",
+          "acme-pol-refund-v1:4. Payment Methods",
+          "acme-pol-refund-v2:7. Evidence and Audit"
+        ]
+      },
+      {
+        "first_gold_rank": 4,
+        "id": "acme-p05",
+        "latency_ms": 443.68,
+        "leak": false,
+        "ndcg_at_5": 0.4307,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-vinv-3307:Invoice Details",
+          "acme-vinv-3301:Invoice Details",
+          "acme-vinv-5120:Invoice Details",
+          "acme-ap-procedures:3. Variance Tolerance",
+          "acme-vinv-8801:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p06",
+        "latency_ms": 425.11,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-ap-procedures:5. Duplicate Invoices",
+          "acme-ap-procedures:2. Matching Steps",
+          "acme-vinv-3301:Invoice Details",
+          "acme-ap-procedures:1. Purpose",
+          "acme-vinv-3307:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 2,
+        "id": "acme-p07",
+        "latency_ms": 274.71,
+        "leak": false,
+        "ndcg_at_5": 0.6509,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-ap-procedures:4. Discrepancy Handling",
+          "acme-ap-procedures:1. Purpose",
+          "acme-ap-procedures:5. Duplicate Invoices",
+          "acme-ap-procedures:2. Matching Steps",
+          "acme-vinv-3301:Remittance and Terms"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-p01",
+        "latency_ms": 195.16,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "nova-sla-policy-2025:3. Response Targets",
+          "nova-sla-policy-2024:2. Response Targets",
+          "nova-sla-policy-2024:1. Severity Definitions",
+          "nova-sla-policy-2024:3. Change Control",
+          "nova-postmortem-2025-09-checkout:Summary"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-p02",
+        "latency_ms": 179.31,
+        "leak": false,
+        "ndcg_at_5": 0.6714,
+        "stratum": "paraphrase",
+        "top5": [
+          "nova-sla-policy-2025:4. Change Control",
+          "nova-runbook-handbook:7. auth-service (Tier 1, owner: identity)",
+          "nova-support-handbook:Header",
+          "nova-sla-policy-2024:3. Change Control",
+          "nova-rb-payments-db-failover:Header"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-p03",
+        "latency_ms": 200.78,
+        "leak": false,
+        "ndcg_at_5": 0.9197,
+        "stratum": "paraphrase",
+        "top5": [
+          "nova-postmortem-2025-09-checkout:Summary",
+          "nova-postmortem-2025-09-checkout:Lessons",
+          "nova-postmortem-2025-09-checkout:Timeline",
+          "nova-postmortem-2025-09-checkout:Header",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s01",
+        "latency_ms": 116.2,
+        "leak": false,
+        "ndcg_at_5": 0.906,
+        "stratum": "semantic",
+        "top5": [
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-billing-faq:How long do refunds take to post?",
+          "acme-pol-refund-v1:3. Refund Windows",
+          "acme-pol-refund-v2:3. Refund Windows",
+          "acme-pol-refund-v2:7. Evidence and Audit"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s02",
+        "latency_ms": 115.41,
+        "leak": false,
+        "ndcg_at_5": 0.9197,
+        "stratum": "semantic",
+        "top5": [
+          "acme-pol-refund-v1:5. Damaged Goods",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-pol-refund-v2:6. Damaged Goods",
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-pol-refund-v2:4. Payment Destination"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s03",
+        "latency_ms": 437.84,
+        "leak": false,
+        "ndcg_at_5": 0.6131,
+        "stratum": "semantic",
+        "top5": [
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-vinv-5120:Totals",
+          "acme-vinv-4410:Totals",
+          "acme-ap-procedures:3. Variance Tolerance",
+          "acme-pol-refund-v1:2. Approval Thresholds"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s04",
+        "latency_ms": 309.88,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-ap-procedures:6. Bank Detail Changes",
+          "acme-ap-procedures:1. Purpose",
+          "acme-ap-procedures:5. Duplicate Invoices",
+          "acme-pol-refund-v2:4. Payment Destination",
+          "acme-vinv-4410:Remittance and Terms"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s05",
+        "latency_ms": 36.8,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-sales-playbook:Goodwill Concessions",
+          "acme-sales-playbook:Deal Desk",
+          "acme-sales-playbook:Header"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-s06",
+        "latency_ms": 390.82,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-8801:Invoice Details",
+          "acme-vinv-3301:Invoice Details",
+          "acme-vinv-3307:Notes",
+          "acme-vinv-3301:Notes",
+          "acme-vinv-3307:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s07",
+        "latency_ms": 410.04,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-6001:Line Items",
+          "acme-vinv-6001:Header",
+          "acme-vinv-6001:Invoice Details",
+          "acme-vinv-6001:Totals",
+          "acme-vinv-6001:Notes"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s08",
+        "latency_ms": 403.13,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-5120:Notes",
+          "acme-vinv-5120:Line Items",
+          "acme-vinv-5120:Totals",
+          "acme-vinv-5120:Invoice Details",
+          "acme-vinv-3301:Totals"
+        ]
+      },
+      {
+        "first_gold_rank": 3,
+        "id": "acme-s09",
+        "latency_ms": 374.33,
+        "leak": false,
+        "ndcg_at_5": 0.5,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-4410:Notes",
+          "acme-vinv-5120:Header",
+          "acme-vinv-6620:Line Items",
+          "acme-vinv-3301:Notes",
+          "acme-vinv-3307:Header"
+        ]
+      },
+      {
+        "first_gold_rank": 2,
+        "id": "nova-s01",
+        "latency_ms": 199.62,
+        "leak": false,
+        "ndcg_at_5": 0.6309,
+        "stratum": "semantic",
+        "top5": [
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-runbook-handbook:7. auth-service (Tier 1, owner: identity)",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-postmortem-2025-09-checkout:Summary"
+        ]
+      },
+      {
+        "first_gold_rank": 5,
+        "id": "nova-s02",
+        "latency_ms": 202.98,
+        "leak": false,
+        "ndcg_at_5": 0.3869,
+        "stratum": "semantic",
+        "top5": [
+          "nova-postmortem-2025-09-checkout:Lessons",
+          "nova-postmortem-2025-09-checkout:Summary",
+          "nova-tickets-export-2025-11:TCK-4502 - Invoice PDF missing logo",
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-runbook-handbook:6. redis-cache (Tier 2, owner: platform)"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-s03",
+        "latency_ms": 196.63,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-rb-payments-db-failover:Header",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
+          "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
+          "nova-rb-payments-db-failover:Failover Procedure"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e01",
+        "latency_ms": 377.81,
+        "leak": false,
+        "ndcg_at_5": 0.4852,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-vinv-3307:Totals",
+          "acme-vinv-3301:Totals",
+          "acme-vinv-8801:Totals",
+          "acme-vinv-3307:Remittance and Terms",
+          "acme-vinv-5120:Totals"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e02",
+        "latency_ms": 376.8,
+        "leak": false,
+        "ndcg_at_5": 0.3392,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-vinv-4410:Invoice Details",
+          "acme-vinv-9020:Invoice Details",
+          "acme-vinv-6620:Invoice Details",
+          "acme-vinv-5120:Invoice Details",
+          "acme-vinv-3307:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e03",
+        "latency_ms": 118.55,
+        "leak": false,
+        "ndcg_at_5": 0.5087,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-pol-refund-v2:Header",
+          "acme-pol-refund-v1:Header",
+          "acme-pol-refund-v2:1. Purpose and Scope",
+          "acme-pol-refund-v1:1. Purpose and Scope",
+          "acme-billing-faq:Header"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e04",
+        "latency_ms": 384.94,
+        "leak": false,
+        "ndcg_at_5": 0.3392,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-ap-procedures:Header",
+          "acme-pol-refund-v2:Header",
+          "acme-pol-refund-v2:1. Purpose and Scope",
+          "acme-pol-refund-v1:Header",
+          "acme-vinv-9020:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e05",
+        "latency_ms": 375.88,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-vinv-7150-resubmitted:Line Items",
+          "acme-vinv-7150:Line Items",
+          "acme-vinv-3301:Line Items",
+          "acme-vinv-8801:Line Items",
+          "acme-vinv-3307:Line Items"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-e01",
+        "latency_ms": 156.49,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "nova-tickets-export-2025-11:TCK-4502 - Invoice PDF missing logo",
+          "nova-tickets-export-2025-11:TCK-4410 - Slow dashboard loads",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-postmortem-2025-09-checkout:Summary",
+          "nova-postmortem-2025-09-checkout:Timeline"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-e02",
+        "latency_ms": 156.95,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "nova-runbook-handbook:9. ledger-service (Tier 1, owner: finance-platform)",
+          "nova-runbook-handbook:7. auth-service (Tier 1, owner: identity)",
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
+          "nova-sla-policy-2025:2. Severity Definitions"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-e03",
+        "latency_ms": 172.23,
+        "leak": false,
+        "ndcg_at_5": 0.6399,
+        "stratum": "exact_identifier",
+        "top5": [
+          "nova-sla-policy-2025:Header",
+          "nova-sla-policy-2024:Header",
+          "nova-sla-policy-2025:1. Scope",
+          "nova-sla-policy-2024:2. Response Targets",
+          "nova-sla-policy-2025:2. Severity Definitions"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-r01",
+        "latency_ms": 102.42,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "acme-pol-refund-v1:2. Approval Thresholds",
+          "acme-pol-refund-v2:2. Approval Thresholds",
+          "acme-pol-refund-v2:1. Purpose and Scope",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-pol-refund-v1:1. Purpose and Scope"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-r02",
+        "latency_ms": 425.54,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "acme-ap-procedures:3. Variance Tolerance",
+          "acme-vinv-3301:Totals",
+          "acme-vinv-3307:Totals",
+          "acme-vinv-4410:Totals",
+          "acme-vinv-8801:Totals"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-r03",
+        "latency_ms": 21.79,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "acme-sales-playbook:Goodwill Concessions",
+          "acme-sales-playbook:Header",
+          "acme-sales-playbook:Deal Desk"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-r01",
+        "latency_ms": 195.94,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-runbook-handbook:4. search-api (Tier 2, owner: search)",
+          "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
+          "nova-support-handbook:Queues"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-r02",
+        "latency_ms": 187.01,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-rb-payments-db-failover:Credentials",
+          "nova-support-handbook:Header",
+          "nova-support-handbook:Ticket Hygiene",
+          "nova-rb-payments-db-failover:Header"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-r03",
+        "latency_ms": 189.99,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "nova-runbook-handbook:9. ledger-service (Tier 1, owner: finance-platform)",
+          "nova-runbook-handbook:Header",
+          "nova-sla-policy-2024:3. Change Control",
+          "nova-tickets-export-2025-11:TCK-4410 - Slow dashboard loads",
+          "nova-sla-policy-2025:4. Change Control"
+        ]
+      }
+    ],
+    "neural_hybrid_rrf": [
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p01",
+        "latency_ms": 13.83,
+        "leak": false,
+        "ndcg_at_5": 0.8503,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-pol-refund-v1:2. Approval Thresholds",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-billing-faq:Header",
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-pol-refund-v2:2. Approval Thresholds"
+        ]
+      },
+      {
+        "first_gold_rank": 3,
+        "id": "acme-p02",
+        "latency_ms": 11.68,
+        "leak": false,
+        "ndcg_at_5": 0.5706,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-pol-refund-v1:4. Payment Methods",
+          "acme-pol-refund-v2:1. Purpose and Scope",
+          "acme-pol-refund-v1:3. Refund Windows",
+          "acme-pol-refund-v2:3. Refund Windows",
+          "acme-billing-faq:Header"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p03",
+        "latency_ms": 12.16,
+        "leak": false,
+        "ndcg_at_5": 0.9675,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-billing-faq:Can refunds be sent to a different card?",
+          "acme-pol-refund-v2:4. Payment Destination",
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-pol-refund-v1:4. Payment Methods",
+          "acme-pol-refund-v1:5. Damaged Goods"
+        ]
+      },
+      {
+        "first_gold_rank": 2,
+        "id": "acme-p04",
+        "latency_ms": 11.95,
+        "leak": false,
+        "ndcg_at_5": 0.6309,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-pol-refund-v1:3. Refund Windows",
+          "acme-billing-faq:How long do refunds take to post?",
+          "acme-pol-refund-v2:3. Refund Windows",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-billing-faq:Can refunds be sent to a different card?"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-p05",
+        "latency_ms": 23.16,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-vinv-5120:Invoice Details",
+          "acme-vinv-3307:Invoice Details",
+          "acme-pol-refund-v1:2. Approval Thresholds",
+          "acme-vinv-3301:Invoice Details",
+          "acme-vinv-6620:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-p06",
+        "latency_ms": 26.42,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-ap-procedures:5. Duplicate Invoices",
+          "acme-vinv-7150-resubmitted:Invoice Details",
+          "acme-ap-procedures:2. Matching Steps",
+          "acme-pol-refund-v1:5. Damaged Goods",
+          "acme-vinv-3301:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 2,
+        "id": "acme-p07",
+        "latency_ms": 20.35,
+        "leak": false,
+        "ndcg_at_5": 0.6241,
+        "stratum": "paraphrase",
+        "top5": [
+          "acme-ap-procedures:4. Discrepancy Handling",
+          "acme-ap-procedures:1. Purpose",
+          "acme-ap-procedures:5. Duplicate Invoices",
+          "acme-ap-procedures:6. Bank Detail Changes",
+          "acme-ap-procedures:2. Matching Steps"
+        ]
+      },
+      {
+        "first_gold_rank": 2,
+        "id": "nova-p01",
+        "latency_ms": 16.01,
+        "leak": false,
+        "ndcg_at_5": 0.6509,
+        "stratum": "paraphrase",
+        "top5": [
+          "nova-sla-policy-2024:1. Severity Definitions",
+          "nova-sla-policy-2025:3. Response Targets",
+          "nova-sla-policy-2024:3. Change Control",
+          "nova-sla-policy-2024:2. Response Targets",
+          "nova-sla-policy-2025:2. Severity Definitions"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-p02",
+        "latency_ms": 16.45,
+        "leak": false,
+        "ndcg_at_5": 0.7039,
+        "stratum": "paraphrase",
+        "top5": [
+          "nova-sla-policy-2025:4. Change Control",
+          "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
+          "nova-runbook-handbook:1. General Rules",
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-rb-payments-db-failover:Failover Procedure"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-p03",
+        "latency_ms": 13.39,
+        "leak": false,
+        "ndcg_at_5": 0.8772,
+        "stratum": "paraphrase",
+        "top5": [
+          "nova-postmortem-2025-09-checkout:Summary",
+          "nova-postmortem-2025-09-checkout:Lessons",
+          "nova-postmortem-2025-09-checkout:Header",
+          "nova-postmortem-2025-09-checkout:Timeline",
+          "nova-runbook-handbook:3. cart-api (Tier 1, owner: commerce)"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s01",
+        "latency_ms": 12.63,
+        "leak": false,
+        "ndcg_at_5": 0.4693,
+        "stratum": "semantic",
+        "top5": [
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-billing-faq:How long do refunds take to post?",
+          "acme-pol-refund-v1:5. Damaged Goods",
+          "acme-billing-faq:Header",
+          "acme-billing-faq:Can refunds be sent to a different card?"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s02",
+        "latency_ms": 12.31,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-pol-refund-v1:5. Damaged Goods",
+          "acme-pol-refund-v2:6. Damaged Goods",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-pol-refund-v2:4. Payment Destination",
+          "acme-billing-faq:Can refunds be sent to a different card?"
+        ]
+      },
+      {
+        "first_gold_rank": 3,
+        "id": "acme-s03",
+        "latency_ms": 23.98,
+        "leak": false,
+        "ndcg_at_5": 0.3066,
+        "stratum": "semantic",
+        "top5": [
+          "acme-ap-procedures:2. Matching Steps",
+          "acme-billing-faq:What if I was charged twice?",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-vinv-3301:Totals",
+          "acme-billing-faq:Header"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s04",
+        "latency_ms": 20.98,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-ap-procedures:6. Bank Detail Changes",
+          "acme-pol-refund-v2:4. Payment Destination",
+          "acme-ap-procedures:5. Duplicate Invoices",
+          "acme-ap-procedures:1. Purpose",
+          "acme-vinv-3307:Notes"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s05",
+        "latency_ms": 9.04,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-sales-playbook:Goodwill Concessions",
+          "acme-sales-playbook:Header",
+          "acme-sales-playbook:Deal Desk"
+        ]
+      },
+      {
+        "first_gold_rank": 4,
+        "id": "acme-s06",
+        "latency_ms": 20.01,
+        "leak": false,
+        "ndcg_at_5": 0.4307,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-3307:Invoice Details",
+          "acme-vinv-3301:Invoice Details",
+          "acme-vinv-8801:Invoice Details",
+          "acme-vinv-8801:Line Items",
+          "acme-vinv-4410:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s07",
+        "latency_ms": 24.66,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-6001:Line Items",
+          "acme-vinv-6001:Header",
+          "acme-vinv-6001:Notes",
+          "acme-vinv-6001:Remittance and Terms",
+          "acme-vinv-6001:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-s08",
+        "latency_ms": 20.24,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-5120:Notes",
+          "acme-vinv-5120:Line Items",
+          "acme-vinv-5120:Invoice Details",
+          "acme-pol-refund-v1:2. Approval Thresholds",
+          "acme-vinv-3301:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-s09",
+        "latency_ms": 18.77,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "semantic",
+        "top5": [
+          "acme-vinv-4410:Notes",
+          "acme-vinv-5120:Invoice Details",
+          "acme-vinv-5120:Header",
+          "acme-vinv-3307:Header",
+          "acme-vinv-3301:Header"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-s01",
+        "latency_ms": 14.0,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "nova-runbook-handbook:7. auth-service (Tier 1, owner: identity)",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-postmortem-2025-09-checkout:Lessons",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
+          "nova-rb-payments-db-failover:Failover Procedure"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-s02",
+        "latency_ms": 13.89,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "semantic",
+        "top5": [
+          "nova-postmortem-2025-09-checkout:Lessons",
+          "nova-tickets-export-2025-11:TCK-4502 - Invoice PDF missing logo",
+          "nova-rb-payments-db-failover:Credentials",
+          "nova-postmortem-2025-09-checkout:Header",
+          "nova-postmortem-2025-09-checkout:Timeline"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-s03",
+        "latency_ms": 12.69,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "semantic",
+        "top5": [
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-rb-payments-db-failover:Header",
+          "nova-rb-payments-db-failover:Failover Procedure",
+          "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
+          "nova-rb-payments-db-failover:Credentials"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e01",
+        "latency_ms": 22.34,
+        "leak": false,
+        "ndcg_at_5": 0.3392,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-vinv-3307:Totals",
+          "acme-vinv-4410:Totals",
+          "acme-vinv-5120:Totals",
+          "acme-vinv-3301:Totals",
+          "acme-vinv-9020:Totals"
+        ]
+      },
+      {
+        "first_gold_rank": 3,
+        "id": "acme-e02",
+        "latency_ms": 21.87,
+        "leak": false,
+        "ndcg_at_5": 0.1696,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-vinv-5120:Invoice Details",
+          "acme-vinv-9020:Invoice Details",
+          "acme-vinv-4410:Invoice Details",
+          "acme-vinv-6001:Invoice Details",
+          "acme-vinv-8801:Invoice Details"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e03",
+        "latency_ms": 11.41,
+        "leak": false,
+        "ndcg_at_5": 0.4852,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-pol-refund-v2:Header",
+          "acme-pol-refund-v1:Header",
+          "acme-pol-refund-v1:1. Purpose and Scope",
+          "acme-pol-refund-v2:1. Purpose and Scope",
+          "acme-billing-faq:Header"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e04",
+        "latency_ms": 21.28,
+        "leak": false,
+        "ndcg_at_5": 0.3392,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-ap-procedures:Header",
+          "acme-vinv-9020:Notes",
+          "acme-vinv-7150-resubmitted:Notes",
+          "acme-vinv-7150-resubmitted:Invoice Details",
+          "acme-vinv-7150-resubmitted:Line Items"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "acme-e05",
+        "latency_ms": 20.67,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "acme-vinv-7150-resubmitted:Line Items",
+          "acme-vinv-7150:Line Items",
+          "acme-vinv-6001:Line Items",
+          "acme-vinv-9020:Line Items",
+          "acme-vinv-4410:Line Items"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-e01",
+        "latency_ms": 13.68,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "nova-tickets-export-2025-11:TCK-4502 - Invoice PDF missing logo",
+          "nova-tickets-export-2025-11:TCK-4410 - Slow dashboard loads",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-runbook-handbook:10. reporting-batch (Tier 3, owner: data-platform)",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-e02",
+        "latency_ms": 12.4,
+        "leak": false,
+        "ndcg_at_5": 1.0,
+        "stratum": "exact_identifier",
+        "top5": [
+          "nova-runbook-handbook:9. ledger-service (Tier 1, owner: finance-platform)",
+          "nova-runbook-handbook:7. auth-service (Tier 1, owner: identity)",
+          "nova-runbook-handbook:1. General Rules",
+          "nova-runbook-handbook:3. cart-api (Tier 1, owner: commerce)",
+          "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)"
+        ]
+      },
+      {
+        "first_gold_rank": 1,
+        "id": "nova-e03",
+        "latency_ms": 13.51,
+        "leak": false,
+        "ndcg_at_5": 0.3392,
+        "stratum": "exact_identifier",
+        "top5": [
+          "nova-sla-policy-2025:Header",
+          "nova-sla-policy-2024:Header",
+          "nova-runbook-handbook:4. search-api (Tier 2, owner: search)",
+          "nova-runbook-handbook:3. cart-api (Tier 1, owner: commerce)",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-r01",
+        "latency_ms": 12.15,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "acme-pol-refund-v2:2. Approval Thresholds",
+          "acme-pol-refund-v1:2. Approval Thresholds",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies",
+          "acme-pol-refund-v1:Header",
+          "acme-pol-refund-v2:Header"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-r02",
+        "latency_ms": 21.95,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "acme-vinv-6620:Notes",
+          "acme-vinv-7150-resubmitted:Line Items",
+          "acme-vinv-7150:Line Items",
+          "acme-vinv-5120:Line Items",
+          "acme-vinv-4410:Line Items"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "acme-r03",
+        "latency_ms": 7.0,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "acme-sales-playbook:Goodwill Concessions",
+          "acme-sales-playbook:Header",
+          "acme-sales-playbook:Deal Desk"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-r01",
+        "latency_ms": 15.62,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
+          "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
+          "nova-runbook-handbook:4. search-api (Tier 2, owner: search)",
+          "nova-support-handbook:Queues"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-r02",
+        "latency_ms": 15.09,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "nova-rb-payments-db-failover:Credentials",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-support-handbook:Ticket Hygiene",
+          "nova-rb-payments-db-failover:Header",
+          "nova-postmortem-2025-09-checkout:Header"
+        ]
+      },
+      {
+        "first_gold_rank": null,
+        "id": "nova-r03",
+        "latency_ms": 12.7,
+        "leak": false,
+        "ndcg_at_5": 0.0,
+        "stratum": "rbac_probe",
+        "top5": [
+          "nova-sla-policy-2024:3. Change Control",
+          "nova-sla-policy-2025:4. Change Control",
+          "nova-sla-policy-2025:3. Response Targets",
+          "nova-runbook-handbook:Header",
+          "nova-runbook-handbook:9. ledger-service (Tier 1, owner: finance-platform)"
+        ]
+      }
+    ]
+  },
+  "repeats": 3,
+  "strata": {
+    "exact_identifier": 8,
+    "paraphrase": 10,
+    "rbac_probe": 6,
+    "semantic": 12
+  },
+  "top_k": 5,
+  "wall_time_s": 36.1
+}

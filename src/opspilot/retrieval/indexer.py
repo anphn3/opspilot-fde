@@ -1,6 +1,7 @@
 """Index a tenant's document manifest into `documents` + `chunks` (idempotent, fail-closed on RBAC labels).
 
-* Re-ingesting an unchanged file (same sha256) is a no-op; a changed file replaces its old chunks.
+* Re-ingesting an unchanged file (same sha256, embedded by the active embedder) is a no-op; a changed file,
+  or one whose chunks were embedded by another embedder, replaces its old chunks.
 * A document whose department or clearance is not declared in the tenant's YAML is *not* indexed:
   an unlabeled document would otherwise be invisible to RBAC review, so it fails closed.
 * Unreadable files are recorded with status `failed` and their warnings, and the batch continues.
@@ -169,7 +170,23 @@ class DocumentIndexer:
                     select(Document).where(Document.tenant_id == tenant.tenant_id, Document.doc_id == doc_id)
                 )
             ).scalar_one_or_none()
-        if existing is not None and existing.sha256 == sha and existing.status == "indexed":
+            foreign_vectors = (
+                existing is not None
+                and (
+                    await session.execute(
+                        select(Chunk.id)
+                        .where(Chunk.document_pk == existing.id, Chunk.embedder != self._embedder.name)
+                        .limit(1)
+                    )
+                ).first()
+                is not None
+            )
+        if (
+            existing is not None
+            and existing.sha256 == sha
+            and existing.status == "indexed"
+            and not foreign_vectors
+        ):
             return DocumentOutcome(
                 doc_id=doc_id, status="unchanged", pages=existing.page_count, warnings=existing.warnings
             )
@@ -232,14 +249,16 @@ class DocumentIndexer:
                         policy_family=entry.get("policy_family"),
                         version_label=entry.get("version"),
                         embedding=vector,
+                        embedder=self._embedder.name,
                     )
                 )
+        note = [f"re-embedded with {self._embedder.name} (was indexed with another embedder)"]
         return DocumentOutcome(
             doc_id=doc_id,
             status=status,
             chunks=len(extraction.chunks) if extraction.ok else 0,
             pages=extraction.page_count,
-            warnings=warnings,
+            warnings=warnings + (note if foreign_vectors else []),
         )
 
 

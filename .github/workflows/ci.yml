@@ -57,6 +57,11 @@ jobs:
       - name: Routing benchmark regression gate (baseline vs routed vs red-team)
         run: python -m evals.run_eval --compare
 
+      # Lexical + hashing arms of the semantic IR benchmark: no model download. RBAC leak gate = 0.0%.
+      # The neural arms run in the opt-in `neural-retrieval` workflow.
+      - name: Retrieval benchmark (offline arms, RBAC leak gate)
+        run: python -m evals.eval_retrieval --offline
+
       - name: Upload eval reports
         if: always()
         uses: actions/upload-artifact@v7

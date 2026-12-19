@@ -10,6 +10,10 @@ x-opspilot-env: &opspilot-env
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  # Neural retrieval in two variables: EMBEDDER_PROVIDER=fastembed RERANKER_PROVIDER=cross_encoder. Weights
+  # download once into the shared data volume; the seed job re-embeds the corpus when the embedder changes.
+  EMBEDDER_PROVIDER: ${EMBEDDER_PROVIDER:-hashing}
+  RERANKER_PROVIDER: ${RERANKER_PROVIDER:-keyword}
   # Tools make real HTTP calls to the mock ERP/ITSM/Slack mounted in the API (timeouts, retries, outages).
   CONNECTOR_TRANSPORT: http
   MOCK_ENTERPRISE_URL: http://localhost:8000

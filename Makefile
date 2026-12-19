@@ -4,10 +4,14 @@ PYTHON ?= python
 # A *disposable* database: the test fixtures drop and rebuild its tables (created by docker/postgres/init).
 PG_TEST_URL ?= postgresql+asyncpg://opspilot:opspilot@localhost:5432/opspilot_test
 
-.PHONY: install lint format typecheck test test-postgres seed generate-data eval eval-compare calibrate serve up down clean
+.PHONY: install install-neural lint format typecheck test test-neural test-postgres seed generate-data eval eval-compare eval-retrieval eval-retrieval-offline calibrate serve up down clean
 
 install:
 	$(PYTHON) -m pip install -e ".[dev]"
+
+# fastembed + ONNX Runtime for EMBEDDER_PROVIDER=fastembed / RERANKER_PROVIDER=cross_encoder.
+install-neural:
+	$(PYTHON) -m pip install -e ".[dev,neural]"
 
 lint:
 	$(PYTHON) -m ruff check .
@@ -22,6 +26,10 @@ typecheck:
 
 test:
 	$(PYTHON) -m pytest
+
+# Real ONNX models (downloads ~150 MB on first run; deselected from `make test`).
+test-neural:
+	$(PYTHON) -m pytest -m neural
 
 # Runs the full suite against Postgres + pgvector (requires `docker compose up -d postgres`).
 test-postgres:
@@ -38,6 +46,15 @@ eval:
 
 eval-compare:
 	$(PYTHON) -m evals.run_eval --compare
+
+# Paraphrased/semantic IR benchmark: BM25 vs hashing vs bge-small-en-v1.5 (+ cross-encoder). Writes
+# evals/reports/retrieval_benchmark.{md,json}. Needs `make install-neural`.
+eval-retrieval:
+	$(PYTHON) -m evals.eval_retrieval
+
+# Same benchmark, lexical + hashing arms only (no download; what CI runs).
+eval-retrieval-offline:
+	$(PYTHON) -m evals.eval_retrieval --offline
 
 calibrate:
 	$(PYTHON) -m evals.calibrate

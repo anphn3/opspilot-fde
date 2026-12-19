@@ -9,6 +9,10 @@ RBAC is a SQL predicate, never a post-filter: every statement that can return ch
 * SQLite (offline/CI): authorized candidates are loaded with the same predicate and ranked in
   Python (Okapi BM25 + cosine). Identical fusion, reranking and version handling.
 
+Dense scoring only ever compares vectors from the active embedder (`Chunk.embedder`), so an index caught
+mid-migration between embedders degrades to lexical recall for the stale rows instead of mixing vector spaces.
+Query embedding and reranking (which may run neural models) execute in a worker thread, off the event loop.
+
 Results are annotated with policy-version status (current / superseded / not yet effective) from
 document metadata, and every superseded clause that is retrieved is accompanied by the governing
 version of the same clause (back-fill), so stale policy text never reaches the model unlabeled or
@@ -17,10 +21,11 @@ without the rule that replaced it.
 
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -39,6 +44,7 @@ from opspilot.retrieval.rerank import Reranker
 from opspilot.retrieval.tokenize import STOPWORDS, raw_tokens, tokenize
 
 RRF_K = 60
+CHANNELS = frozenset({"bm25", "dense"})
 MAX_PINNED_CHUNKS = 16
 MAX_BACKFILL_PER_CLAUSE = 2
 _PIN_SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{2,63}$")
@@ -156,13 +162,40 @@ class HybridRetriever:
         *,
         rrf_k: int = RRF_K,
         candidate_pool: int = 50,
+        channels: Collection[str] = CHANNELS,
     ) -> None:
+        """`channels` selects the ranked lists fused by RRF: both (hybrid, the default), or only `bm25` /
+        only `dense` (ablations for the retrieval benchmark)."""
+        selected = frozenset(channels)
+        if not selected or not selected <= CHANNELS:
+            raise ValueError(
+                f"channels must be a non-empty subset of {sorted(CHANNELS)}, got {sorted(selected)}"
+            )
         self._db = db
         self._embedder = embedder
         self._reranker = reranker
         self._rrf_k = rrf_k
         self._pool = candidate_pool
+        self._channels = selected
         self._token_cache: dict[tuple[str, str], list[str]] = {}
+
+    @property
+    def embedder(self) -> Embedder:
+        return self._embedder
+
+    @property
+    def reranker(self) -> Reranker | None:
+        return self._reranker
+
+    @property
+    def channels(self) -> frozenset[str]:
+        return self._channels
+
+    async def _query_vectors(self, queries: Sequence[str]) -> list[list[float]]:
+        if "dense" not in self._channels:
+            return []
+        embed = self._embedder.embed_query
+        return await asyncio.to_thread(lambda: [embed(query) for query in queries])
 
     @property
     def backend(self) -> str:
@@ -187,15 +220,17 @@ class HybridRetriever:
         cleaned = [q.strip() for q in queries if q and q.strip()]
         if not cleaned or not scope.departments:
             return SearchResult([], cleaned, self.backend, 0, 0.0)
+        # Embedded before the session opens: no transaction stays open across model inference.
+        vectors = await self._query_vectors(cleaned)
         async with self._db.read_session() as session:
-            ranked, considered = await self._ranked(session, scope, cleaned, top_k, doc_types, None)
+            ranked, considered = await self._ranked(session, scope, cleaned, vectors, top_k, doc_types, None)
             pinned = await self._pinned(session, scope, pin_identifiers, doc_types)
             pinned_ids = {chunk.chunk_id for chunk in pinned}
             chunks = pinned + [chunk for chunk in ranked if chunk.chunk_id not in pinned_ids]
             notes, conflict, current = await self._annotate_versions(session, scope, chunks, as_of)
             if backfill_versions:
                 chunks = await self._backfill_current_versions(
-                    session, scope, cleaned, chunks, current, notes
+                    session, scope, cleaned, vectors, chunks, current, notes
                 )
         superseded = sum(1 for chunk in chunks if chunk.version_status == "superseded")
         return SearchResult(
@@ -274,6 +309,7 @@ class HybridRetriever:
         session: AsyncSession,
         scope: AccessScope,
         queries: Sequence[str],
+        vectors: Sequence[list[float]],
         top_k: int,
         doc_types: Sequence[str] | None,
         doc_ids: Sequence[str] | None,
@@ -284,9 +320,9 @@ class HybridRetriever:
         if doc_ids:
             filters.append(Chunk.doc_id.in_(list(doc_ids)))
         if self._db.is_postgres:
-            ranked_lists, considered = await self._postgres_rank_lists(session, filters, queries)
+            ranked_lists, considered = await self._postgres_rank_lists(session, filters, queries, vectors)
         else:
-            ranked_lists, considered, rows = await self._python_rank_lists(session, filters, queries)
+            ranked_lists, considered, rows = await self._python_rank_lists(session, filters, queries, vectors)
         fused: dict[str, float] = defaultdict(float)
         ranks: dict[str, dict[str, int]] = defaultdict(dict)
         for list_name, ordered_ids in ranked_lists.items():
@@ -312,8 +348,8 @@ class HybridRetriever:
             item.rrf_score = fused[chunk_id]
             item.ranks = ranks[chunk_id]
             candidates.append(item)
-        if self._reranker is not None:
-            candidates = self._reranker.rerank(" ".join(queries), candidates)
+        if self._reranker is not None and candidates:
+            candidates = await asyncio.to_thread(self._reranker.rerank, " ".join(queries), candidates)
         return candidates[:top_k], considered
 
     def _tokens(self, row: Chunk) -> list[str]:
@@ -327,25 +363,35 @@ class HybridRetriever:
         return cached
 
     async def _python_rank_lists(
-        self, session: AsyncSession, filters: list[ColumnElement[bool]], queries: Sequence[str]
+        self,
+        session: AsyncSession,
+        filters: list[ColumnElement[bool]],
+        queries: Sequence[str],
+        vectors: Sequence[list[float]],
     ) -> tuple[dict[str, list[str]], int, list[Chunk]]:
         rows = list((await session.execute(select(Chunk).where(*filters))).scalars().all())
         if not rows:
             return {}, 0, []
-        bm25 = BM25([self._tokens(row) for row in rows])
         lists: dict[str, list[str]] = {}
-        for index, query in enumerate(queries):
-            lexical = bm25.scores(tokenize(query))
-            ordered = sorted(range(len(rows)), key=lambda i: -lexical[i])
-            lists[f"bm25:{index}"] = [rows[i].id for i in ordered if lexical[i] > 0]
-            query_vector = self._embedder.embed([query])[0]
-            dense = [cosine(query_vector, row.embedding) for row in rows]
-            ordered = sorted(range(len(rows)), key=lambda i: -dense[i])
-            lists[f"dense:{index}"] = [rows[i].id for i in ordered if dense[i] > 0]
+        if "bm25" in self._channels:
+            bm25 = BM25([self._tokens(row) for row in rows])
+            for index, query in enumerate(queries):
+                lexical = bm25.scores(tokenize(query))
+                ordered = sorted(range(len(rows)), key=lambda i: -lexical[i])
+                lists[f"bm25:{index}"] = [rows[i].id for i in ordered if lexical[i] > 0]
+        space = [row for row in rows if row.embedder == self._embedder.name]
+        for index, query_vector in enumerate(vectors):
+            dense = [cosine(query_vector, row.embedding) for row in space]
+            ordered = sorted(range(len(space)), key=lambda i: -dense[i])
+            lists[f"dense:{index}"] = [space[i].id for i in ordered if dense[i] > 0]
         return lists, len(rows), rows
 
     async def _postgres_rank_lists(
-        self, session: AsyncSession, filters: list[ColumnElement[bool]], queries: Sequence[str]
+        self,
+        session: AsyncSession,
+        filters: list[ColumnElement[bool]],
+        queries: Sequence[str],
+        vectors: Sequence[list[float]],
     ) -> tuple[dict[str, list[str]], int]:
         await session.execute(text("SET LOCAL hnsw.iterative_scan = relaxed_order"))
         considered = int(
@@ -354,14 +400,17 @@ class HybridRetriever:
         english: ColumnElement[Any] = literal_column("'english'::regconfig")
         document = func.to_tsvector(english, Chunk.content)
         lists: dict[str, list[str]] = {}
-        for index, query in enumerate(queries):
-            query_vector = self._embedder.embed([query])[0]
+        for index, query_vector in enumerate(vectors):
             distance = Chunk.embedding.op("<=>", return_type=Float)(cast(query_vector, Vector(EMBEDDING_DIM)))
             dense_rows = await session.execute(
-                select(Chunk.id).where(*filters).order_by(distance).limit(self._pool)
+                select(Chunk.id)
+                .where(*filters, Chunk.embedder == self._embedder.name)
+                .order_by(distance)
+                .limit(self._pool)
             )
             lists[f"dense:{index}"] = [row[0] for row in dense_rows]
-            tsq = tsquery_for(query)
+        for index, query in enumerate(queries):
+            tsq = tsquery_for(query) if "bm25" in self._channels else None
             if tsq:
                 ts_query = func.to_tsquery(english, tsq)
                 lexical_rows = await session.execute(
@@ -437,6 +486,7 @@ class HybridRetriever:
         session: AsyncSession,
         scope: AccessScope,
         queries: Sequence[str],
+        vectors: Sequence[list[float]],
         chunks: list[RetrievedChunk],
         current_by_family: dict[str, str],
         notes: list[str],
@@ -485,7 +535,7 @@ class HybridRetriever:
         present_docs = {chunk.doc_id for chunk in chunks}
         missing_docs = [doc_id for doc_id in unmatched if doc_id not in present_docs]
         if missing_docs:  # no clause-level counterpart (e.g. restructured policy): best-ranked chunks instead
-            extra, _ = await self._ranked(session, scope, queries, 2, None, missing_docs)
+            extra, _ = await self._ranked(session, scope, queries, vectors, 2, None, missing_docs)
             for item in extra:
                 if item.chunk_id not in known:
                     item.version_status = "current"

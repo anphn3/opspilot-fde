@@ -18,7 +18,7 @@ from sqlalchemy import CursorResult, Insert, Result, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
-from opspilot.core.models import Base
+from opspilot.core.models import LEGACY_EMBEDDER, Base
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,12 @@ READ_ONLY_OPTION = "opspilot_read_only"
 POSTGRES_DDL: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS ix_chunks_embedding_hnsw ON chunks USING hnsw (embedding vector_cosine_ops)",
     "CREATE INDEX IF NOT EXISTS ix_chunks_fts ON chunks USING gin (to_tsvector('english'::regconfig, content))",
+)
+
+# Additive columns for databases created by an older schema (`create_all` never alters an existing table).
+# (table, column, column DDL); existing rows take the DEFAULT, which describes how they were produced.
+COLUMN_UPGRADES: tuple[tuple[str, str, str], ...] = (
+    ("chunks", "embedder", f"VARCHAR(120) NOT NULL DEFAULT '{LEGACY_EMBEDDER}'"),
 )
 
 
@@ -82,6 +88,13 @@ class Database:
             await self.engine.dispose()
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            for table, column, ddl in COLUMN_UPGRADES:
+                if self.is_postgres:
+                    await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {ddl}"))
+                else:
+                    columns = {row[1] for row in await conn.execute(text(f"PRAGMA table_info({table})"))}
+                    if column not in columns:
+                        await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
             if self.is_postgres:
                 for statement in POSTGRES_DDL:
                     await conn.execute(text(statement))

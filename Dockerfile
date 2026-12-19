@@ -17,7 +17,8 @@ WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src
 # Editable install: settings resolve configs/ and data/ relative to the source tree (/app).
-RUN pip install -e ".[anthropic,openai,gemini]"
+# `neural` adds fastembed + ONNX Runtime (CPU, no PyTorch); model weights download on first use, not at build.
+RUN pip install -e ".[anthropic,openai,gemini,neural]"
 
 COPY configs ./configs
 COPY scripts ./scripts

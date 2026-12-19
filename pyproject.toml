@@ -29,6 +29,8 @@ dependencies = [
 anthropic = ["anthropic>=2.0"]
 openai = ["openai>=2.0"]
 gemini = ["google-genai>=3.0"]
+# Local neural retrieval on CPU via ONNX Runtime (no PyTorch): bge-small-en-v1.5 embeddings + MiniLM cross-encoder.
+neural = ["fastembed>=0.10"]
 dev = [
   "pytest>=8.2",
   "pytest-asyncio>=0.23",
@@ -38,6 +40,7 @@ dev = [
   "anthropic>=2.0",
   "openai>=2.0",
   "google-genai>=3.0",
+  "fastembed>=0.10",  # library only: tests never download model weights
 ]
 
 [tool.setuptools.packages.find]
@@ -48,9 +51,11 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = [".", "src"]
-addopts = "-ra --strict-markers"
+# `neural` tests download and run real ONNX models: opt in with `pytest -m neural` (the default run stays offline).
+addopts = "-ra --strict-markers -m 'not neural'"
 markers = [
   "slow: end-to-end suites (full 100-case eval) that take more than a few seconds",
+  "neural: runs the real fastembed ONNX models (~150 MB download on first use); opt in with -m neural",
 ]
 
 [tool.ruff]

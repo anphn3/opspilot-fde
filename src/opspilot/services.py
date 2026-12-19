@@ -29,10 +29,10 @@ from opspilot.llm.redacting import PayloadObserver, RedactingLLMClient
 from opspilot.llm.router import ModelRouter
 from opspilot.mock_enterprise.app import create_mock_app
 from opspilot.mock_enterprise.state import MockEnterpriseState
-from opspilot.retrieval.embeddings import HashingEmbedder
+from opspilot.retrieval.factory import build_embedder, build_reranker
 from opspilot.retrieval.indexer import DocumentIndexer
-from opspilot.retrieval.rerank import KeywordCoverageReranker
 from opspilot.retrieval.search import HybridRetriever
+from opspilot.retrieval.spaces import assert_single_space
 from opspilot.settings import Settings, get_settings
 from opspilot.tools.connectors import ConnectorRegistry, ConnectorTuning
 from opspilot.tools.executor import ToolExecutor
@@ -75,6 +75,11 @@ class Container:
     async def startup(self) -> None:
         await self.db.init_schema()
 
+    async def verify_embedding_space(self) -> dict[str, int]:
+        """Fail closed when the index holds vectors from another embedder than the active one (an
+        EMBEDDER_PROVIDER switch without re-seeding). The seed itself skips this check: it is the fix."""
+        return await assert_single_space(self.db, self.retriever.embedder.name)
+
     async def aclose(self) -> None:
         await self.http.aclose()
         await self.db.dispose()
@@ -99,8 +104,8 @@ def build_container(
     db = Database(settings.database_url)
     vault = PIIVault(db, settings.vault_fernet_key())
     redactor = PIIRedactor(vault)
-    embedder = HashingEmbedder()
-    retriever = HybridRetriever(db, embedder, KeywordCoverageReranker())
+    embedder = build_embedder(settings)
+    retriever = HybridRetriever(db, embedder, build_reranker(settings))
     indexer = DocumentIndexer(
         db,
         embedder,

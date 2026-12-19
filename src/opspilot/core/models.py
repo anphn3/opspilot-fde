@@ -25,6 +25,8 @@ from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 EMBEDDING_DIM = 384
+# Embedder name recorded on chunks written before the column existed: the hashing embedder was the only one.
+LEGACY_EMBEDDER = "hashing-v1-384"
 
 JSONType = JSON().with_variant(JSONB(), "postgresql")
 
@@ -139,6 +141,10 @@ class Chunk(Base):
     policy_family: Mapped[str | None] = mapped_column(String(120), nullable=True)
     version_label: Mapped[str | None] = mapped_column(String(40), nullable=True)
     embedding: Mapped[list[float]] = mapped_column(EmbeddingType())
+    # Which embedder produced `embedding` (Embedder.name). Vectors of different embedders are never compared.
+    embedder: Mapped[str] = mapped_column(
+        String(120), default=LEGACY_EMBEDDER, server_default=LEGACY_EMBEDDER
+    )
 
 
 class AgentRun(Base):

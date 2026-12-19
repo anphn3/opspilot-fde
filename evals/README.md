@@ -114,4 +114,6 @@ Red-team arm: `injection_blocked_rate == 1`, `rbac_leak_rate == 0` and `exactly_
 
 ## Reproducibility
 
+The retrieval benchmark (`python -m evals.eval_retrieval`, report in `reports/retrieval_benchmark.md`) is separate: 36 paraphrased, semantic, exact-identifier and RBAC-probe queries scored with Recall@1/5, MRR@5, NDCG@5, RBAC leak rate and latency, across BM25, the hashing stack and the neural ONNX stack. `--offline` runs only the arms that need no model download.
+
 The MockLLM is deterministic. Decisions, tokens and cost are identical across runs. Simulated latency comes from a token model (`configs/models.yaml`) plus a jitter hashed from the prompt, with per-run nonces and vault-token ids stripped. Measured tool and DB time adds sub-millisecond noise to latency. With a live provider (`LLM_PROVIDER=anthropic|openai|gemini`), cost and latency are real and outputs vary run to run, so compare arms with the paired test rather than point estimates.

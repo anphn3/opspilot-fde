@@ -236,6 +236,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await resolved.startup()
+        await resolved.verify_embedding_space()
         try:
             yield
         finally:
@@ -265,7 +266,13 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     @app.get("/healthz", response_model=HealthView)
     async def healthz(c: ContainerDep) -> HealthView:
-        return HealthView(database=c.db.backend, llm_provider=c.router.provider, tenants=c.registry.ids())
+        return HealthView(
+            database=c.db.backend,
+            llm_provider=c.router.provider,
+            embedder=c.retriever.embedder.name,
+            reranker=c.retriever.reranker.name if c.retriever.reranker else "none",
+            tenants=c.registry.ids(),
+        )
 
     @app.post("/api/v1/auth/token", response_model=TokenResponse)
     async def issue_token(body: TokenRequest, c: ContainerDep) -> TokenResponse:

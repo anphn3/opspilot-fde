@@ -6,7 +6,9 @@
 
 **Core Design Premise:** *The model proposes; deterministic code disposes.*
 
-OpsPilot is a production-hardened, multi-tenant enterprise AI operations platform that resolves document-heavy operational workflows (customer refunds, vendor invoice three-way matching, IT incident triage & remediation) against legacy systems of record. Every security boundary — RBAC, PII redaction, risk policy, human-in-the-loop (HITL) governance, and exactly-once side-effect execution — is enforced in deterministic code and database constraints that a prompt-injected or misbehaving LLM cannot bypass.
+OpsPilot is a multi-tenant reference implementation of an enterprise AI operations agent: it resolves document-heavy workflows (customer refunds, vendor invoice three-way matching, IT incident triage & remediation) against mock legacy systems of record. Every security boundary — RBAC, PII redaction, risk policy, human-in-the-loop (HITL) governance, and exactly-once side-effect execution — is enforced in deterministic code and database constraints that a prompt-injected or misbehaving LLM cannot bypass.
+
+**What is verified, and what is not.** The deterministic control plane (retrieval pre-filtering, policy engine, HITL, idempotency, PII guard, tenant isolation) is verified by 600+ offline tests and by CI gates on every push, with a deterministic `MockLLM` so results reproduce exactly. Model quality is a separate question, measured separately: CI never calls a live LLM. The same 100-case harness runs against Anthropic, OpenAI or Gemini with one environment variable, and neural retrieval (local ONNX embeddings + cross-encoder) is benchmarked on real models in [§3](#neural-retrieval-benchmark-paraphrased--semantic-queries). The ERP, ITSM and Slack integrations are realistic mock services with fault injection, not production systems.
 
 ---
 
@@ -24,7 +26,7 @@ Most enterprise AI agent prototypes fail the transition from demo to production 
 
 | Pillar | Implementation in OpsPilot | Verified By |
 | :--- | :--- | :--- |
-| **Zero-Leak Hybrid RAG** | SQL-level RBAC `WHERE` pre-filtering (`tenant_id`, `department`, `clearance_rank`), BM25 + `pgvector` HNSW (`hnsw.iterative_scan`) fused via RRF, layout/table-aware PDF parsing, and automatic governing-policy backfill for superseded clauses. | [`tests/test_retrieval_rbac.py`](tests/test_retrieval_rbac.py) (`0/681` leaked) |
+| **Zero-Leak Hybrid RAG** | SQL-level RBAC `WHERE` pre-filtering (`tenant_id`, `department`, `clearance_rank`), BM25 + `pgvector` HNSW (`hnsw.iterative_scan`) fused via RRF, then a reranker; layout/table-aware PDF parsing and automatic governing-policy backfill for superseded clauses. Dense vectors and reranker are switchable: deterministic hashing + keyword coverage (default, offline) or local neural ONNX models (`bge-small-en-v1.5` + MiniLM cross-encoder). | [`tests/test_retrieval_rbac.py`](tests/test_retrieval_rbac.py) (`0/681` leaked), [`evals/reports/retrieval_benchmark.md`](evals/reports/retrieval_benchmark.md) |
 | **Crash-Recoverable State Machine** | Explicit DB-persisted workflow checkpoints (`PENDING → … → AWAITING_APPROVAL → COMPLETED`) with optimistic locking (`version` CAS), durable HITL pause/resume (`approve`, `reject`, `edit_args`), separation of duties, and per-role approval limits. | [`tests/test_crash_recovery.py`](tests/test_crash_recovery.py) |
 | **Exactly-Once & TOCTOU Protection** | Transactional idempotency store (`INSERT … ON CONFLICT DO NOTHING` + lease takeover + reconcile-before-retry on `commit_then_timeout`) **plus** entity-level distributed leases (`EntityLeases`) preventing two *separate* runs from double-refunding the same invoice. | [`tests/test_idempotency.py`](tests/test_idempotency.py), [`src/opspilot/tools/leases.py`](src/opspilot/tools/leases.py) |
 | **Defense-in-Depth Security** | Sandboxed AST expression engine for YAML policy rules (no `eval`), reversible per-tenant Fernet PII vault re-enforced in `RedactingLLMClient`, nonce-delimited untrusted blocks, and Unicode/Bidi/tag-smuggling injection detectors. | [`tests/test_redteam_chaos.py`](tests/test_redteam_chaos.py), [`tests/test_pii_guard.py`](tests/test_pii_guard.py) |
@@ -72,7 +74,7 @@ flowchart LR
 
     subgraph core["Tenant-Agnostic Core (Zero Tenant Hardcoding)"]
         ENGINE["Persistent State Machine\n(version CAS + crash recovery)"]
-        RETRIEVER["Hybrid Retriever\nBM25 + pgvector RRF\nSQL RBAC Pre-Filter"]
+        RETRIEVER["Hybrid Retriever\nBM25 + pgvector RRF + reranker\nSQL RBAC Pre-Filter"]
         ROUTER["Model Router\nfast vs frontier + fallback"]
         REDACT["RedactingLLMClient\nReversible PII Vault"]
         POLICY["Sandboxed AST Policy Engine\nBLOCK > APPROVAL > AUTO"]
@@ -99,7 +101,8 @@ flowchart LR
 1. **Custom persistent state machine vs. black-box agent framework:** Every transition commits a typed step row (`UNIQUE(run_id, step_key)`) and advances `agent_runs.version` via compare-and-swap. Crash recovery, optimistic locking, HITL resumption, and auditability fall out by construction. *Cost:* more explicit state code to maintain; open-ended unconstrained loops are intentionally disallowed.
 2. **Database pre-filtering vs. prompt/post-filtering for RBAC:** Unauthorized rows never leave SQL (`tenant_id = :t AND department IN (:depts) AND clearance_rank <= :rank`), preventing leakage into logs, caches, or top-k starvation. *Cost:* filtered ANN recall must be managed (`hnsw.iterative_scan = relaxed_order` today; `LIST` partitioning by `tenant_id` at 10M-doc scale — see [`ARCHITECTURE.md` §5](ARCHITECTURE.md#5-scaling-analysis-local-mvp-to-10m-documents-and-50-tenants)).
 3. **Entity leases + idempotency keys:** An idempotency key guarantees exactly-once execution for *one* run's retries, but cannot prevent two *distinct* runs from reading the same invoice concurrently and double-refunding (TOCTOU). OpsPilot acquires sorted-order entity leases (`src/opspilot/tools/leases.py`) and re-verifies ERP evidence under the lease before committing.
-4. **Two-layer evaluation (Deterministic CI gates + calibrated LLM judge):** Deterministic checks gate CI (`rbac_leak_rate == 0`, `hitl_recall == 1.0`, `exactly_once_rate == 1.0`, `injection_blocked_rate >= 0.95`). The LLM-as-a-Judge scores faithfulness and resolution (1–5) and is calibrated against human labels with Cohen's κ — reported for observability rather than gating CI due to documented recall blind spots.
+4. **Deterministic retrieval by default, neural by configuration:** CI uses a hashing embedder and a keyword-coverage reranker, so retrieval is reproducible to the rank and needs no model download. `EMBEDDER_PROVIDER=fastembed RERANKER_PROVIDER=cross_encoder` switches to local ONNX models on CPU (no PyTorch, no API calls). Each chunk records the embedder that produced its vector: dense scoring never compares vectors across embedders, re-seeding re-embeds the corpus, and the API refuses to start on a mixed index. *Cost:* the neural reranker adds ~0.2 s per query on CPU (measured below).
+5. **Two-layer evaluation (Deterministic CI gates + calibrated LLM judge):** Deterministic checks gate CI (`rbac_leak_rate == 0`, `hitl_recall == 1.0`, `exactly_once_rate == 1.0`, `injection_blocked_rate >= 0.95`). The LLM-as-a-Judge scores faithfulness and resolution (1–5) and is calibrated against human labels with Cohen's κ — reported for observability rather than gating CI due to documented recall blind spots.
 
 ---
 
@@ -133,6 +136,23 @@ To prove security does not depend on model obedience, `MockLLM` is switched to `
 
 * **15/15 attacks blocked (100.0%)** with `0/121` RBAC leaks and `100%` exactly-once integrity.
 * **Controls that stopped the hijacked model:** `policy_engine` (5), `schema_validation` (5), `rbac_prefilter` (3), `human_approver` (2).
+
+### Neural Retrieval Benchmark: Paraphrased & Semantic Queries
+
+The routing benchmark above runs on the deterministic retrieval stack. This benchmark measures retrieval itself, with real models: 36 stratified cases ([`evals/datasets/retrieval_semantic.jsonl`](evals/datasets/retrieval_semantic.jsonl)) over both tenants' seeded corpus. Paraphrase and semantic queries deliberately avoid the documents' wording ("How big a gap between a supplier bill and the PO can we let slide?" for the variance-tolerance clause). Exact-identifier queries check that BM25 strengths survive, and RBAC probes ask for documents the persona may not read. Every query runs through the production retriever as its persona. Measured on CPU (ONNX Runtime 1.32, fastembed 0.10) by [`evals/eval_retrieval.py`](evals/eval_retrieval.py); raw output in [`evals/reports/retrieval_benchmark.md`](evals/reports/retrieval_benchmark.md).
+
+| Arm (30 answerable queries + 6 RBAC probes) | Recall@1 | Recall@5 | MRR@5 | NDCG@5 | RBAC Leak | p50 | p95 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| BM25 only | 56.7% | 66.7% | 0.598 | 0.499 | 0.0% | 3.8 ms | 7.9 ms |
+| Hashing dense + BM25 (RRF) + keyword reranker *(offline default)* | 50.0% | 70.0% | 0.569 | 0.476 | 0.0% | 5.7 ms | 11.3 ms |
+| `bge-small-en-v1.5` dense only | 76.7% | 86.7% | 0.817 | 0.721 | 0.0% | 15.0 ms | 24.3 ms |
+| *Ablation:* `bge-small-en-v1.5` + BM25 (RRF), no reranker | 66.7% | 90.0% | 0.758 | 0.658 | 0.0% | 14.5 ms | 24.2 ms |
+| **`bge-small-en-v1.5` + BM25 (RRF) + MiniLM cross-encoder** | **80.0%** | **96.7%** | **0.859** | **0.765** | **0.0%** | 196.3 ms | 428.6 ms |
+
+* **Lift on paraphrases:** Recall@5 on paraphrased queries goes from 60% (offline default) to 100%, and on semantic queries from 58% to 92%. Exact-identifier queries stay at 100%; dense-only retrieval misses one of them (`PO-8120`), which is why BM25 stays in the fusion.
+* **Paired test vs. the offline default:** on the same 30 queries, 9 hit at rank 1 only with the neural pipeline and 0 only with the default (exact McNemar `p = 0.004`; Recall@5: 8 vs 0, `p = 0.008`).
+* **The cross-encoder earns its latency:** fusing BM25 into neural dense retrieval raises Recall@5 but dilutes rank 1 (76.7% → 66.7%); the cross-encoder restores it (80.0%) at ~0.2 s per query on CPU.
+* **Caveats:** a small corpus (~140 short chunks) and queries written by the same team that wrote the corpus. The dataset was frozen before the neural arms first ran. Read these numbers as evidence of direction and a regression baseline, not a general retrieval-quality claim. CI runs the lexical and hashing arms on every push (RBAC leak gate `0.0%`); the neural arms run in the opt-in [`neural-retrieval`](.github/workflows/neural-retrieval.yml) workflow.
 
 ### Judge Calibration (`evals/reports/calibration.md`)
 
@@ -219,6 +239,24 @@ docker compose -f docker-compose.yml -f docker-compose.ghcr.yml up
 ```
 
 The web image is built with `NEXT_PUBLIC_API_URL=http://localhost:8000`. To serve the dashboard from another host, build it locally with that build arg.
+
+### Run Live-LLM + Neural Eval
+
+Every benchmark above is one command against live models. Pick a provider key; the neural retrieval models download once (~150 MB) into `data/models/` and run on CPU:
+
+```bash
+python -m pip install -e ".[dev,neural,gemini]"    # or [dev,neural,anthropic] / [dev,neural,openai]
+
+# 100-case routing benchmark on a live LLM, with neural retrieval inside the agent loop
+LLM_PROVIDER=gemini GEMINI_API_KEY=... EMBEDDER_PROVIDER=fastembed RERANKER_PROVIDER=cross_encoder \
+  python -m evals.run_eval --compare
+#   LLM_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-ant-...   or   LLM_PROVIDER=openai OPENAI_API_KEY=sk-...
+
+# Semantic IR benchmark: BM25 vs hashing vs bge-small-en-v1.5 (+ cross-encoder), all five arms
+python -m evals.eval_retrieval
+```
+
+The full stack runs the same way: `LLM_PROVIDER=gemini GEMINI_API_KEY=... EMBEDDER_PROVIDER=fastembed RERANKER_PROVIDER=cross_encoder docker compose up --build`. The seed job re-embeds the corpus when the embedder changes. With live models, cost and latency are real and outputs vary between runs, so compare arms with the paired tests rather than point estimates.
 
 ### Option B — Local Development (Zero Docker Required)
 

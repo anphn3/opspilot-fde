@@ -30,6 +30,15 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None  # the SDK also reads GOOGLE_API_KEY
 
+    # Retrieval models. Defaults need no download (offline, deterministic CI); neural mode is two env vars:
+    # EMBEDDER_PROVIDER=fastembed RERANKER_PROVIDER=cross_encoder (requires `pip install opspilot[neural]`).
+    # Switching the embedder requires re-running the seed: the API refuses to serve mixed vector spaces.
+    embedder_provider: Literal["hashing", "fastembed"] = "hashing"
+    embedder_model: str = "BAAI/bge-small-en-v1.5"
+    reranker_provider: Literal["keyword", "cross_encoder", "none"] = "keyword"
+    reranker_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
+    model_cache_dir: Path = PROJECT_ROOT / "data" / "models"  # ONNX weights, downloaded on first use
+
     tenants_dir: Path = PROJECT_ROOT / "configs" / "tenants"
     models_config_path: Path = PROJECT_ROOT / "configs" / "models.yaml"
     data_dir: Path = PROJECT_ROOT / "data"

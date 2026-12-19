@@ -85,11 +85,12 @@ flowchart LR
    concealed text (white or sub-5pt fonts are exactly where injections hide) so it can be screened, flags
    pages without a text layer, and records `(doc_id, page_number, section)` on every chunk. Each manifest entry carries `tenant_id`, `department` and `clearance`; an unknown
    department or clearance, or a foreign tenant id, is **not indexed** (fail closed). Unchanged files
-   (same sha256) are skipped; a changed file replaces its chunks.
+   (same sha256, embedded by the active embedder) are skipped; a changed file, or one embedded by another
+   embedder, replaces its chunks. Every chunk records `embedder` (the producing model).
 2. **Pre-filtered hybrid retrieval** (`retrieval/search.py`). Every statement that can return chunk rows
    carries `tenant_id = :t AND department IN (:depts) AND clearance_rank <= :rank`. BM25 and dense
    candidates are fused with Reciprocal Rank Fusion (k = 60), reranked by a pluggable reranker, and
-   annotated with policy-version status. A superseded clause is always accompanied by the governing
+   annotated with policy-version status. Dense scoring only compares vectors from the active embedder. A superseded clause is always accompanied by the governing
    version of the same clause.
 3. **PII redaction** (`core/pii.py`, `llm/redacting.py`). Request text is tokenized at ingress, tool
    outputs before they are stored, and every LLM payload again inside `RedactingLLMClient`, which refuses
@@ -222,8 +223,17 @@ filters, handled with `hnsw.iterative_scan` today and with partitioning at scale
 **RRF hybrid search.** BM25 finds exact identifiers (invoice numbers, SKUs, service names) where
 embeddings are weakest; dense retrieval finds paraphrases. Reciprocal Rank Fusion combines ranks, so the
 two score scales never need calibrating against each other. It ignores score magnitude, which is why a
-reranker runs on the fused pool; the default reranker is a deterministic keyword-coverage model behind an
-interface a cross-encoder can implement.
+reranker runs on the fused pool. Two stacks share this pipeline, chosen by `EMBEDDER_PROVIDER` and
+`RERANKER_PROVIDER`: a deterministic one (hashing embedder + keyword-coverage reranker; the default, used by
+CI) and a neural one run locally on CPU through ONNX Runtime (`BAAI/bge-small-en-v1.5`, 384 dimensions like
+the column, + the `ms-marco-MiniLM-L-6-v2` cross-encoder). On the paraphrased-query benchmark the neural stack
+lifts Recall@5 from 70.0% to 96.7% while keeping exact identifiers at 100%; its reranker costs ~0.2 s per
+query on CPU (`evals/reports/retrieval_benchmark.md`). The reranker only reorders the RBAC-filtered pool.
+
+**One embedding space per index.** Vectors from different embedders are incomparable, so an index must never
+mix them. Each chunk stores the embedder name; dense retrieval filters on it, re-seeding after a switch
+re-embeds unchanged files, and the API refuses to start while chunks from another embedder remain.
+Databases created before the column existed are upgraded in place (their rows are hashing vectors).
 
 **Two-layer evals.** Layer 1 is deterministic and gates CI: tool choice, arguments, final status,
 exactly-once side effects, RBAC leaks, citation validity, injection blocking and HITL recall, all
@@ -235,5 +245,6 @@ deterministic layer gates.
 
 **Deterministic MockLLM and hashing embedder.** CI is reproducible to the token, latency and cost figure,
 and the red-team arm can run a model that obeys every injection. The cost is that offline benchmarks
-measure the control plane, not model quality. `LLM_PROVIDER=anthropic` or `openai` runs the same
-benchmark against live models, and any `Embedder` implementation can replace the hashing embedder.
+measure the control plane, not model quality. `LLM_PROVIDER=anthropic`, `openai` or `gemini` runs the same
+benchmark against live models, and `EMBEDDER_PROVIDER=fastembed RERANKER_PROVIDER=cross_encoder` swaps in the
+neural retrieval stack; its quality is measured on real models by `evals/eval_retrieval.py`.

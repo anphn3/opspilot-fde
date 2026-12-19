@@ -28,6 +28,10 @@ data/generated_pdfs/
 data/fixtures/
 data/*.db
 data/*.db-*
+data/models/
+
+# Partial retrieval benchmark runs (CI's offline arms); the full report is tracked
+evals/reports/retrieval_benchmark_partial.*
 
 # OS / IDE
 .DS_Store
