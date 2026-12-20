@@ -271,10 +271,24 @@ def _or_tsqueries(parts: Sequence[ColumnElement[Any]]) -> ColumnElement[Any]:
     return combined
 
 
+def _identifier_tsquery(english: ColumnElement[Any], identifier: str) -> ColumnElement[Any]:
+    """Postgres' default parser classifies all-alpha hyphenated words (`variance-tolerance`) as `asciihword`,
+    so `phraseto_tsquery('variance-tolerance')` requires the literal hyphenated lexeme and misses space-separated
+    headings like `"3. Variance Tolerance"`. OR-ing the space-joined parts emits `'varianc' <-> 'toler'`, which
+    matches both forms while keeping alphanumeric IDs (`TCK-4502`) parsed natively."""
+    exact = func.phraseto_tsquery(english, identifier)
+    parts = identifier_parts(identifier)
+    if parts and all(part.isalpha() for part in parts):
+        spaced = " ".join(parts)
+        if spaced != identifier:
+            return exact.op("||")(func.phraseto_tsquery(english, spaced))
+    return exact
+
+
 def ts_query(query: LexicalQuery) -> ColumnElement[Any]:
     english: ColumnElement[Any] = literal_column(f"'{FTS_CONFIG}'::regconfig")
     parts: list[ColumnElement[Any]] = [func.to_tsquery(english, query.terms)] if query.terms else []
-    parts += [func.phraseto_tsquery(english, identifier) for identifier in query.identifiers]
+    parts += [_identifier_tsquery(english, identifier) for identifier in query.identifiers]
     return _or_tsqueries(parts)
 
 
@@ -288,7 +302,7 @@ def lexical_statement(filters: Sequence[ColumnElement[bool]], query: LexicalQuer
     rank: ColumnElement[Any] = func.ts_rank_cd(document, tsq, 1)
     if query.terms and query.identifiers:
         english: ColumnElement[Any] = literal_column(f"'{FTS_CONFIG}'::regconfig")
-        id_tsq = _or_tsqueries([func.phraseto_tsquery(english, ident) for ident in query.identifiers])
+        id_tsq = _or_tsqueries([_identifier_tsquery(english, ident) for ident in query.identifiers])
         rank = rank + func.ts_rank_cd(document, id_tsq, 1) * 4.0
     return select(Chunk.id).where(*filters, document.op("@@")(tsq)).order_by(rank.desc()).limit(limit)
 
