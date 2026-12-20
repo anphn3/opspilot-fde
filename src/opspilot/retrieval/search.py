@@ -381,6 +381,8 @@ class HybridRetriever:
         # Embedded before the session opens: no transaction stays open across model inference.
         vectors = await self._query_vectors(cleaned)
         async with self._db.read_session() as session:
+            pinned = await self._pinned(session, scope, pin_identifiers, doc_types)
+            pinned_ids = {chunk.chunk_id for chunk in pinned}
             ranking = await self._ranked(
                 session,
                 scope,
@@ -390,11 +392,10 @@ class HybridRetriever:
                 doc_types,
                 None,
                 max_per_doc=max_chunks_per_doc,
+                exclude_chunk_ids=pinned_ids,
             )
-            pinned = await self._pinned(session, scope, pin_identifiers, doc_types)
-            pinned_ids = {chunk.chunk_id for chunk in pinned}
-            chunks = pinned + [chunk for chunk in ranking.selected if chunk.chunk_id not in pinned_ids]
-            reserve = [chunk for chunk in ranking.reserve if chunk.chunk_id not in pinned_ids]
+            chunks = pinned + list(ranking.selected)
+            reserve = list(ranking.reserve)
             notes, conflict, current = await self._annotate_versions(
                 session,
                 scope,
@@ -492,6 +493,7 @@ class HybridRetriever:
         doc_ids: Sequence[str] | None,
         *,
         max_per_doc: int | None = None,
+        exclude_chunk_ids: Collection[str] = (),
     ) -> _Ranking:
         filters: list[ColumnElement[bool]] = [rbac_predicate(scope)]
         if doc_types:
@@ -529,6 +531,9 @@ class HybridRetriever:
             candidates.append(item)
         if self._reranker is not None and candidates:
             candidates = await asyncio.to_thread(self._reranker.rerank, " ".join(queries), candidates)
+        if exclude_chunk_ids:
+            excluded = set(exclude_chunk_ids)
+            candidates = [chunk for chunk in candidates if chunk.chunk_id not in excluded]
         selected, held_back = diversify(candidates, top_k, max_per_doc)
         # Same rule over twice the window: its first top_k is exactly `selected` (picks are made in rank order).
         extended, _ = diversify(candidates, 2 * top_k, max_per_doc)
