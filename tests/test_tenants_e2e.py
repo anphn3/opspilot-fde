@@ -94,7 +94,10 @@ async def test_every_tenant_passes_the_benchmark_on_identical_core_code(containe
     }
     assert summary["errors"] == []
     assert check_gates(summary, GATES) == []
-    assert summary["failed_cases"] == []
+    failed_details = [
+        (r.case_id, r.status, r.decision, r.tool, r.error, r.answer[:160]) for r in results if not r.passed
+    ]
+    assert summary["failed_cases"] == [], failed_details
     assert summary["rbac_leak_rate"] == 0.0
     assert summary["rbac_retrieved_chunks"] > 0
     # Layer 2: every run that produced a proposal is judged (runs refused at authorization have nothing to judge)
