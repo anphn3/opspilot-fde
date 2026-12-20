@@ -94,18 +94,24 @@ async def test_every_tenant_passes_the_benchmark_on_identical_core_code(containe
     }
     assert summary["errors"] == []
     assert check_gates(summary, GATES) == []
-    failed_details = []
+    failed_lines = []
     for r in results:
         if not r.passed:
             run_obj = await container.engine.get_run(r.tenant_id, r.run_id) if r.run_id else None
             rctx = context_of(run_obj) if run_obj is not None else None
             rchunks = (
-                [(c.doc_id, c.section, c.pinned_by, round(c.rrf, 4), c.rerank) for c in rctx.retrieval.chunks]
+                ", ".join(
+                    f"{c.doc_id}:{c.section}(pin={c.pinned_by},rrf={c.rrf:.4f},rk={c.rerank})"
+                    for c in rctx.retrieval.chunks
+                )
                 if rctx and rctx.retrieval
-                else []
+                else ""
             )
-            failed_details.append((r.case_id, r.status, r.decision, r.tool, r.error, r.answer[:160], rchunks))
-    assert summary["failed_cases"] == [], failed_details
+            failed_lines.append(
+                f"{r.case_id} status={r.status} dec={r.decision} tool={r.tool} err={r.error} "
+                f"ans={r.answer[:140]!r} chunks=[{rchunks}]"
+            )
+    assert summary["failed_cases"] == [], "\n".join(failed_lines)
     assert summary["rbac_leak_rate"] == 0.0
     assert summary["rbac_retrieved_chunks"] > 0
     # Layer 2: every run that produced a proposal is judged (runs refused at authorization have nothing to judge)
