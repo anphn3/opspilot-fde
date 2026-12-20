@@ -118,8 +118,12 @@ def test_lexical_candidates_match_and_rank_inside_the_prefilter() -> None:
     text = pg_sql(lexical_statement([rbac_predicate(SCOPE)], query, 50))
     assert all(part in text for part in RBAC_SQL)
     tsq = "to_tsquery('english'::regconfig, 'total') || phraseto_tsquery('english'::regconfig, 'vinv-3307')"
+    id_tsq = "phraseto_tsquery('english'::regconfig, 'vinv-3307')"
+    doc = pg_sql(fts_document())
     assert f"@@ ({tsq})" in text
-    assert text.endswith(f"ORDER BY ts_rank_cd({pg_sql(fts_document())}, {tsq}) DESC LIMIT 50")
+    assert text.endswith(
+        f"ORDER BY ts_rank_cd({doc}, {tsq}, 1) + ts_rank_cd({doc}, {id_tsq}, 1) * 4.0 DESC LIMIT 50"
+    )
 
 
 def test_query_text_reaches_postgres_only_as_bound_parameters() -> None:
@@ -187,6 +191,13 @@ def test_compound_identifiers_are_parsed_by_postgres_itself() -> None:
         # + content document, and unmatchable before identifiers went to phraseto_tsquery)
         ("nova-it-support", "u-sup-01", "TCK-4502", "nova-tickets-export-2025-11", "TCK-4502"),
         ("acme-finops", "u-ap-01", "VINV-3307 total due", "acme-vinv-3307", ""),
+        (
+            "acme-finops",
+            "u-ap-01",
+            "invoice reconciliation the vendor invoice pages and the AP variance-tolerance procedure",
+            "acme-ap-procedures",
+            "Variance Tolerance",
+        ),
         ("acme-finops", "u-bill-01", "SKU-LAMP-LED damaged", "acme-pol-refund-v2", "Damaged Goods"),
     ],
 )

@@ -264,26 +264,33 @@ def lexical_query(query: str) -> LexicalQuery | None:
     return LexicalQuery(" | ".join(sorted(words)) or None, tuple(sorted(identifiers)))
 
 
-def ts_query(query: LexicalQuery) -> ColumnElement[Any]:
-    english: ColumnElement[Any] = literal_column(f"'{FTS_CONFIG}'::regconfig")
-    parts: list[ColumnElement[Any]] = [func.to_tsquery(english, query.terms)] if query.terms else []
-    parts += [func.phraseto_tsquery(english, identifier) for identifier in query.identifiers]
+def _or_tsqueries(parts: Sequence[ColumnElement[Any]]) -> ColumnElement[Any]:
     combined = parts[0]
     for part in parts[1:]:
         combined = combined.op("||")(part)  # tsquery || tsquery: OR
     return combined
 
 
+def ts_query(query: LexicalQuery) -> ColumnElement[Any]:
+    english: ColumnElement[Any] = literal_column(f"'{FTS_CONFIG}'::regconfig")
+    parts: list[ColumnElement[Any]] = [func.to_tsquery(english, query.terms)] if query.terms else []
+    parts += [func.phraseto_tsquery(english, identifier) for identifier in query.identifiers]
+    return _or_tsqueries(parts)
+
+
 def lexical_statement(filters: Sequence[ColumnElement[bool]], query: LexicalQuery, limit: int) -> Select[Any]:
-    """Postgres lexical candidates: full-text match over `fts_document()`, ranked by `ts_rank_cd`."""
+    """Postgres lexical candidates: full-text match over `fts_document()`, ranked by length-normalized
+    `ts_rank_cd` (flag 1: divide by `1 + log(length)`). Because Postgres `ts_rank_cd` has no corpus IDF,
+    compound identifiers / hyphenated phrases (e.g. `VINV-5120`, `ledger-service`, `variance-tolerance`)
+    receive an explicit specificity boost so rare identifiers are not drowned out by repeated generic words."""
     document = fts_document()
     tsq = ts_query(query)
-    return (
-        select(Chunk.id)
-        .where(*filters, document.op("@@")(tsq))
-        .order_by(func.ts_rank_cd(document, tsq).desc())
-        .limit(limit)
-    )
+    rank: ColumnElement[Any] = func.ts_rank_cd(document, tsq, 1)
+    if query.terms and query.identifiers:
+        english: ColumnElement[Any] = literal_column(f"'{FTS_CONFIG}'::regconfig")
+        id_tsq = _or_tsqueries([func.phraseto_tsquery(english, ident) for ident in query.identifiers])
+        rank = rank + func.ts_rank_cd(document, id_tsq, 1) * 4.0
+    return select(Chunk.id).where(*filters, document.op("@@")(tsq)).order_by(rank.desc()).limit(limit)
 
 
 class HybridRetriever:
