@@ -1,147 +1,271 @@
 @import "tailwindcss";
 
 /*
- * Design tokens. Chart colors come from the validated reference palette (dataviz skill, references/palette.md):
- * categorical slots 1-2, an ordinal blue pair for p50/p95, the blue sequential ramp for heatmaps and the fixed
- * status palette. Status colors only ever mark icons, dots and borders - text always wears the ink tokens.
- * Dark values are selected, not flipped: the OS setting applies unless the theme toggle stamps data-theme.
+ * OpsPilot monochrome tokens.
+ *
+ * Ink and one neutral ramp carry the interface. Color appears only where it means something - a run paused for a
+ * human (amber), an action blocked or failed (red), an eval gate's verdict (green or red) - and always beside an
+ * icon and a word. Primary actions are ink; focus is an ink ring.
+ *
+ * Chart marks use the same neutral ramp, validated with the dataviz skill (validate_palette.js --ordinal):
+ * single-series bars in ink, ordinal pairs (p50 -> p95, fast -> frontier tier) as monotone gray steps whose light end
+ * clears 2:1 on the page, heatmaps as a monotone sequential gray ramp with a label ink per step (>= 4.5:1).
+ *
+ * Dark values are selected, not flipped: the OS setting applies unless the theme toggle stamps data-theme. The dark
+ * block is written twice (media query, explicit choice) because a selector cannot sit inside a media condition.
  */
 :root {
   color-scheme: light;
-  --page: #f9f9f9;
-  --surface: #ffffff;
-  --surface-2: #f3f3f3;
-  --ink: #191919;
-  --ink-2: #666666;
-  --grid: #e7e7e7;
-  --axis: #c2c2c2;
-  --line: rgba(11, 11, 11, 0.1);
-  --accent: #257de0;
-  --accent-ink: #1b64be;
-  --accent-wash: rgba(37, 125, 224, 0.1);
-  --series-1: #257de0;
-  --series-2: #f47230;
-  --p50: #84b9f3;
-  --p95: #1b64be;
-  --meter-track: #cce3fd;
-  --good: #0aac23;
-  --warning: #fbb315;
-  --serious: #f18a59;
-  --critical: #dc3c3d;
-  --good-ink: #006c10;
-  --seq-100: #cce3fd;
-  --seq-200: #9dc8f7;
-  --seq-300: #6aabf1;
-  --seq-400: #338ced;
-  --seq-500: #2370cd;
-  --seq-600: #1757ac;
-  --seq-700: #0e3d7e;
-  --seq-ink-low: #0b0b0b; /* label ink on steps 100-400 */
-  --seq-ink-high: #ffffff; /* label ink on steps 500-700 */
+  --page: #ffffff;
+  --raised: #ffffff;
+  --subtle: #f5f5f5;
+  --selected: #efefef;
+  --ink: #0a0a0a;
+  --ink-2: #525252;
+  --ink-3: #737373;
+  --line: #e5e5e5;
+  --line-strong: #d4d4d4;
+  --control: #949494;
+  --primary: #0a0a0a;
+  --primary-hover: #333333;
+  --primary-ink: #ffffff;
+  --good: #15803d;
+  --good-ink: #166534;
+  --good-wash: #dcfce7;
+  --warning: #b45309;
+  --warning-ink: #92400e;
+  --warning-wash: #fef3c7;
+  --critical: #b91c1c;
+  --critical-ink: #991b1b;
+  --critical-wash: #fee2e2;
+  --grid: #ebebeb;
+  --axis: #c4c4c4;
+  --mark: #404040;
+  --mark-strong: #262626;
+  --mark-muted: #a3a3a3;
+  --tier-none: #a3a3a3;
+  --tier-fast: #737373;
+  --tier-frontier: #262626;
+  --p50: #a3a3a3;
+  --p95: #262626;
+  --meter-track: #ebebeb;
+  --seq-100: #f2f2f2;
+  --seq-200: #dedede;
+  --seq-300: #c4c4c4;
+  --seq-400: #a3a3a3;
+  --seq-500: #7a7a7a;
+  --seq-600: #525252;
+  --seq-700: #262626;
+  --seq-label-100: #0a0a0a;
+  --seq-label-200: #0a0a0a;
+  --seq-label-300: #0a0a0a;
+  --seq-label-400: #0a0a0a;
+  --seq-label-500: #0a0a0a;
+  --seq-label-600: #ffffff;
+  --seq-label-700: #ffffff;
+  --float-shadow: 0 8px 24px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) {
     color-scheme: dark;
-    --page: #0b0b0b;
-    --surface: #191919;
-    --surface-2: #222222;
-    --ink: #efefef;
-    --ink-2: #9c9c9c;
-    --grid: #303030;
-    --axis: #474747;
-    --line: rgba(255, 255, 255, 0.1);
-    --accent: #338ced;
-    --accent-ink: #6aabf1;
-    --accent-wash: rgba(51, 140, 237, 0.14);
-    --series-1: #338ced;
-    --series-2: #e76624;
-    --p50: #1757ac;
-    --p95: #84b9f3;
-    --meter-track: #0f4a96;
-    --good-ink: #53c556;
-    --seq-100: #0e3d7e;
-    --seq-200: #0f4a96;
-    --seq-300: #1757ac;
-    --seq-400: #2370cd;
-    --seq-500: #338ced;
-    --seq-600: #6aabf1;
-    --seq-700: #b6d5f8;
-    --seq-ink-low: #ffffff;
-    --seq-ink-high: #0b0b0b;
+    --page: #0a0a0a;
+    --raised: #171717;
+    --subtle: #171717;
+    --selected: #1f1f1f;
+    --ink: #ededed;
+    --ink-2: #a3a3a3;
+    --ink-3: #8f8f8f;
+    --line: #262626;
+    --line-strong: #333333;
+    --control: #6b6b6b;
+    --primary: #ededed;
+    --primary-hover: #d4d4d4;
+    --primary-ink: #0a0a0a;
+    --good: #4ade80;
+    --good-ink: #86efac;
+    --good-wash: #0f2417;
+    --warning: #fbbf24;
+    --warning-ink: #fcd34d;
+    --warning-wash: #1f1a0d;
+    --critical: #f87171;
+    --critical-ink: #fca5a5;
+    --critical-wash: #2a1212;
+    --grid: #1f1f1f;
+    --axis: #404040;
+    --mark: #d4d4d4;
+    --mark-strong: #e5e5e5;
+    --mark-muted: #525252;
+    --tier-none: #525252;
+    --tier-fast: #8f8f8f;
+    --tier-frontier: #e5e5e5;
+    --p50: #737373;
+    --p95: #e5e5e5;
+    --meter-track: #262626;
+    --seq-100: #1f1f1f;
+    --seq-200: #333333;
+    --seq-300: #4d4d4d;
+    --seq-400: #6b6b6b;
+    --seq-500: #8f8f8f;
+    --seq-600: #bdbdbd;
+    --seq-700: #ebebeb;
+    --seq-label-100: #ededed;
+    --seq-label-200: #ededed;
+    --seq-label-300: #ededed;
+    --seq-label-400: #ededed;
+    --seq-label-500: #0a0a0a;
+    --seq-label-600: #0a0a0a;
+    --seq-label-700: #0a0a0a;
+    --float-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.04);
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --page: #0b0b0b;
-  --surface: #191919;
-  --surface-2: #222222;
-  --ink: #efefef;
-  --ink-2: #9c9c9c;
-  --grid: #303030;
-  --axis: #474747;
-  --line: rgba(255, 255, 255, 0.1);
-  --accent: #338ced;
-  --accent-ink: #6aabf1;
-  --accent-wash: rgba(51, 140, 237, 0.14);
-  --series-1: #338ced;
-  --series-2: #e76624;
-  --p50: #1757ac;
-  --p95: #84b9f3;
-  --meter-track: #0f4a96;
-  --good-ink: #53c556;
-  --seq-100: #0e3d7e;
-  --seq-200: #0f4a96;
-  --seq-300: #1757ac;
-  --seq-400: #2370cd;
-  --seq-500: #338ced;
-  --seq-600: #6aabf1;
-  --seq-700: #b6d5f8;
-  --seq-ink-low: #ffffff;
-  --seq-ink-high: #0b0b0b;
+  --page: #0a0a0a;
+  --raised: #171717;
+  --subtle: #171717;
+  --selected: #1f1f1f;
+  --ink: #ededed;
+  --ink-2: #a3a3a3;
+  --ink-3: #8f8f8f;
+  --line: #262626;
+  --line-strong: #333333;
+  --control: #6b6b6b;
+  --primary: #ededed;
+  --primary-hover: #d4d4d4;
+  --primary-ink: #0a0a0a;
+  --good: #4ade80;
+  --good-ink: #86efac;
+  --good-wash: #0f2417;
+  --warning: #fbbf24;
+  --warning-ink: #fcd34d;
+  --warning-wash: #1f1a0d;
+  --critical: #f87171;
+  --critical-ink: #fca5a5;
+  --critical-wash: #2a1212;
+  --grid: #1f1f1f;
+  --axis: #404040;
+  --mark: #d4d4d4;
+  --mark-strong: #e5e5e5;
+  --mark-muted: #525252;
+  --tier-none: #525252;
+  --tier-fast: #8f8f8f;
+  --tier-frontier: #e5e5e5;
+  --p50: #737373;
+  --p95: #e5e5e5;
+  --meter-track: #262626;
+  --seq-100: #1f1f1f;
+  --seq-200: #333333;
+  --seq-300: #4d4d4d;
+  --seq-400: #6b6b6b;
+  --seq-500: #8f8f8f;
+  --seq-600: #bdbdbd;
+  --seq-700: #ebebeb;
+  --seq-label-100: #ededed;
+  --seq-label-200: #ededed;
+  --seq-label-300: #ededed;
+  --seq-label-400: #ededed;
+  --seq-label-500: #0a0a0a;
+  --seq-label-600: #0a0a0a;
+  --seq-label-700: #0a0a0a;
+  --float-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.04);
 }
 
 @theme inline {
   --color-page: var(--page);
-  --color-surface: var(--surface);
-  --color-surface-2: var(--surface-2);
+  --color-raised: var(--raised);
+  --color-subtle: var(--subtle);
+  --color-selected: var(--selected);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-control: var(--control);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-ink: var(--primary-ink);
+  --color-good: var(--good);
+  --color-good-ink: var(--good-ink);
+  --color-good-wash: var(--good-wash);
+  --color-warning: var(--warning);
+  --color-warning-ink: var(--warning-ink);
+  --color-warning-wash: var(--warning-wash);
+  --color-critical: var(--critical);
+  --color-critical-ink: var(--critical-ink);
+  --color-critical-wash: var(--critical-wash);
   --color-grid: var(--grid);
   --color-axis: var(--axis);
-  --color-line: var(--line);
-  --color-accent: var(--accent);
-  --color-accent-ink: var(--accent-ink);
-  --color-accent-wash: var(--accent-wash);
-  --color-good: var(--good);
-  --color-warning: var(--warning);
-  --color-serious: var(--serious);
-  --color-critical: var(--critical);
-  --color-good-ink: var(--good-ink);
-  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
-html,
-body {
+/* One small type scale: 12 (axis ticks, mono meta), 13 (meta), 14 (body), 20 (page titles), 24+ (figures). */
+@theme {
+  --text-meta: 0.8125rem;
+  --text-meta--line-height: 1.125rem;
+}
+
+html {
   background: var(--page);
   color: var(--ink);
+  accent-color: var(--ink);
+  caret-color: var(--ink);
+  scrollbar-color: var(--line-strong) transparent;
 }
 
 body {
   font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  /* Every figure in the dashboard is a number someone compares: digits keep one width everywhere. */
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Columns of numbers align; standalone figures keep proportional digits. */
-.tabular {
-  font-variant-numeric: tabular-nums;
+::selection {
+  background: var(--ink);
+  color: var(--page);
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
+}
+
+/* iOS zooms into inputs under 16px on focus. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+.link {
+  color: var(--ink);
+  text-decoration-line: underline;
+  text-decoration-color: var(--line-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* Loading placeholders hold the shape of the content they stand in for, so nothing moves when data lands. */
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.skeleton {
+  border-radius: 4px;
+  background: var(--subtle);
+  animation: skeleton-pulse 1.6s ease-in-out infinite;
 }
 
 @keyframes step-in {
@@ -155,12 +279,18 @@ body {
   }
 }
 
+/* A checkpoint landing while the run is live: the only entrance animation, and it explains a change. */
 .step-in {
   animation: step-in 220ms ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .step-in {
+  .step-in,
+  .skeleton {
     animation: none;
+  }
+
+  .animate-spin {
+    animation-duration: 2.4s;
   }
 }

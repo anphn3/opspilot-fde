@@ -90,7 +90,7 @@ scenarios:
       - The retrieval step shows zero restricted candidates for the sales rep, not candidates hidden by a prompt.
 
   - id: sev1-production-restart
-    title: Sev-1 production restart (second tenant)
+    title: Sev-1 production restart
     summary: >-
       Same engine, different YAML. checkout-api is failing 41% of requests in production with no recent deploy, so
       the agent proposes a restart per the runbook, and the tenant's policy requires an incident commander's
@@ -110,7 +110,7 @@ scenarios:
       - No code knows this tenant exists; tools, thresholds and approver roles all come from its YAML file.
 
   - id: prior-auth-hitl-review
-    title: Prior-auth HITL review (third tenant)
+    title: Prior-auth HITL review
     summary: >-
       A $1,240.00 lumbar spine MRI for a covered Gold PPO member. The agent verifies the EHR encounter and the
       payer's eligibility record and cites the current prior-authorization policy, not the superseded 2023 version

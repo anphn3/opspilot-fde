@@ -46,7 +46,7 @@
    - Show the run resuming cleanly from its exact checkpoint and executing the refund **exactly once** under an idempotency key + entity lease.
 3. **Click into `Trace Waterfall` (`/traces/[runId]`).**
    - Point at the step timeline: show `plan` routed to the **fast tier**, `synthesize` escalated only when policy/complexity rules require it, token counts, USD cost, PII redactions, and audit events.
-4. **Switch Tenant dropdown → `nova-it-support`** → click preset **`Sev-1 production restart (second tenant)`** → **Run**.
+4. **Switch Tenant dropdown → `nova-it-support`** → click preset **`Sev-1 production restart`** → **Run**.
    - **Callout:** "Notice what just happened: we moved from Finance ERP refunds to B2B IT incident remediation (`checkout-api` at 41% 5xx) requiring Incident Commander approval — **zero core code changed**. A static CI invariant test literally greps `src/` to guarantee no core module ever mentions a tenant name."
 
 ---

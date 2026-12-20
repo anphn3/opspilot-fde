@@ -384,6 +384,58 @@ export interface BenchmarkReport {
   };
 }
 
+// ---- retrieval ablation (evals/reports/retrieval_benchmark.json, written by evals/eval_retrieval.py) ---------
+export interface RetrievalScores {
+  n: number;
+  recall_at_1: number;
+  recall_at_5: number;
+  mrr_at_5: number;
+  ndcg_at_5: number;
+}
+
+export interface RetrievalArm extends RetrievalScores {
+  label: string;
+  embedder: string;
+  reranker: string;
+  channels: string[];
+  cases: number;
+  answerable_cases: number;
+  rbac_leak_rate: number;
+  rbac_leaked_chunks: number;
+  latency_p50_ms: number;
+  latency_p95_ms: number;
+  index_time_s: number;
+  cold_start_s: number;
+  misses_at_5: string[];
+  by_stratum: Record<string, RetrievalScores>;
+}
+
+/** Exact McNemar on the answerable queries: discordant pairs between the two arms and the two-sided p-value. */
+export interface PairedTest {
+  baseline_only: number;
+  candidate_only: number;
+  p_value: number;
+}
+
+export interface RetrievalReport {
+  generated_at: string;
+  dataset: string;
+  cases: number;
+  answerable_cases: number;
+  top_k: number;
+  max_chunks_per_doc: number;
+  repeats: number;
+  backend: string;
+  arm_order: string[];
+  arms: Record<string, RetrievalArm>;
+  comparison: Record<string, PairedTest> | null;
+  strata: Record<string, number>;
+  environment: Record<string, string>;
+  models: Record<string, string>;
+  gate: { passed: boolean; failures: string[] };
+  wall_time_s: number;
+}
+
 export interface AgreementDimension {
   exact_agreement: number;
   within_one: number;

@@ -23,7 +23,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="min-h-screen">
         <SessionProvider>
           <TopNav />
-          <main className="mx-auto max-w-[1500px] px-4 py-5">{children}</main>
+          <main className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6">{children}</main>
         </SessionProvider>
       </body>
     </html>

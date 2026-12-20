@@ -16,6 +16,7 @@ import httpx
 import pytest
 import yaml
 
+from evals import eval_retrieval
 from opspilot.api.app import create_app
 from opspilot.api.demo import load_scenarios
 from opspilot.core.auth import principal_for
@@ -394,7 +395,7 @@ async def test_eval_reports_are_served_to_signed_in_users_only(
 async def test_the_committed_retrieval_ablation_has_what_the_dashboard_charts(
     make_container: ContainerFactory,
 ) -> None:
-    # The /evals page charts four arms and these metrics straight from the committed report: if a re-run renames
+    # The /evals page charts all five arms and these metrics straight from the committed report: if a re-run renames
     # an arm or drops a metric, this fails instead of the dashboard rendering an empty section.
     container = await make_container(settings_overrides={"reports_dir": PROJECT_ROOT / "evals" / "reports"})
     async with _client(container) as api:
@@ -402,8 +403,16 @@ async def test_the_committed_retrieval_ablation_has_what_the_dashboard_charts(
         response = await api.get("/api/v1/evals/retrieval", headers=headers)
     assert response.status_code == 200, response.text
     report = response.json()
-    charted = {"bm25_only", "hashing_rrf_keyword", "neural_dense_only", "neural_hybrid_cross_encoder"}
-    assert charted <= set(report["arm_order"])
+    charted = [
+        "bm25_only",
+        "hashing_rrf_keyword",
+        "neural_dense_only",
+        "neural_hybrid_rrf",
+        "neural_hybrid_cross_encoder",
+    ]
+    assert report["arm_order"] == charted
+    # The query-type heatmap reads Recall@5 per stratum; every answerable stratum must be present in every arm.
+    strata = {stratum for stratum, count in report["strata"].items() if stratum != "rbac_probe" and count}
     for name in charted:
         arm = report["arms"][name]
         for metric in (
@@ -413,7 +422,26 @@ async def test_the_committed_retrieval_ablation_has_what_the_dashboard_charts(
             "ndcg_at_5",
             "latency_p50_ms",
             "latency_p95_ms",
+            "index_time_s",
+            "cold_start_s",
         ):
             assert isinstance(arm[metric], int | float), (name, metric)
         assert arm["rbac_leak_rate"] == 0.0
+        assert arm["rbac_leaked_chunks"] == 0
+        assert set(arm["by_stratum"]) == strata, name
+        for scores in arm["by_stratum"].values():
+            assert 0.0 <= scores["recall_at_5"] <= 1.0
+    # The page labels this pair as the paired test (its IR_BASELINE / IR_CANDIDATE mirror these constants) and
+    # prints the exact McNemar p-values from the comparison block.
+    assert (eval_retrieval.BASELINE_ARM, eval_retrieval.CANDIDATE_ARM) == (
+        "hashing_rrf_keyword",
+        "neural_hybrid_cross_encoder",
+    )
+    for metric in ("recall_at_1", "recall_at_5"):
+        test = report["comparison"][metric]
+        assert test["baseline_only"] >= 0
+        assert test["candidate_only"] >= 0
+        assert 0.0 < test["p_value"] <= 1.0
+    assert report["comparison"]["recall_at_1"]["p_value"] == pytest.approx(0.0039, abs=5e-5)
+    assert report["cases"] - report["answerable_cases"] == report["strata"]["rbac_probe"]
     assert report["gate"]["passed"] is True

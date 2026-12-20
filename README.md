@@ -6,9 +6,9 @@
 
 **Core Design Premise:** *The model proposes; deterministic code disposes.*
 
-OpsPilot is a multi-tenant reference implementation of an enterprise AI operations agent: it resolves document-heavy workflows (customer refunds, vendor invoice three-way matching, IT incident triage & remediation) against mock legacy systems of record. Every security boundary — RBAC, PII redaction, risk policy, human-in-the-loop (HITL) governance, and exactly-once side-effect execution — is enforced in deterministic code and database constraints that a prompt-injected or misbehaving LLM cannot bypass.
+OpsPilot is a multi-tenant reference implementation of an enterprise AI operations agent: it resolves document-heavy workflows (customer refunds, vendor invoice three-way matching, IT incident triage & remediation, healthcare prior-authorization review) against mock legacy systems of record. Every security boundary — RBAC, PII redaction, risk policy, human-in-the-loop (HITL) governance, and exactly-once side-effect execution — is enforced in deterministic code and database constraints that a prompt-injected or misbehaving LLM cannot bypass.
 
-**What is verified, and what is not.** The deterministic control plane (retrieval pre-filtering, policy engine, HITL, idempotency, PII guard, tenant isolation) is verified by 600+ offline tests and by CI gates on every push, with a deterministic `MockLLM` so results reproduce exactly. Model quality is a separate question, measured separately: CI never calls a live LLM. The same 100-case harness runs against Anthropic, OpenAI or Gemini with one environment variable, and neural retrieval (local ONNX embeddings + cross-encoder) is benchmarked on real models in [§3](#neural-retrieval-benchmark-paraphrased--semantic-queries). The ERP, ITSM and Slack integrations are realistic mock services with fault injection, not production systems.
+**What is verified, and what is not.** The deterministic control plane (retrieval pre-filtering, policy engine, HITL, idempotency, PII guard, tenant isolation) is verified by 730+ offline tests and by CI gates on every push, with a deterministic `MockLLM` so results reproduce exactly. Model quality is a separate question, measured separately: CI never calls a live LLM. The same 115-case harness runs against Anthropic, OpenAI or Gemini with one environment variable, and neural retrieval (local ONNX embeddings + cross-encoder) is benchmarked on real models in [§3](#neural-retrieval-benchmark-paraphrased--semantic-queries). The ERP, ITSM, EHR and Slack integrations are realistic mock services with fault injection, not production systems.
 
 ---
 
@@ -26,34 +26,34 @@ Most enterprise AI agent prototypes fail the transition from demo to production 
 
 | Pillar | Implementation in OpsPilot | Verified By |
 | :--- | :--- | :--- |
-| **Zero-Leak Hybrid RAG** | SQL-level RBAC `WHERE` pre-filtering (`tenant_id`, `department`, `clearance_rank`), BM25 + `pgvector` HNSW (`hnsw.iterative_scan`) fused via RRF, then a reranker; layout/table-aware PDF parsing and automatic governing-policy backfill for superseded clauses. Dense vectors and reranker are switchable: deterministic hashing + keyword coverage (default, offline) or local neural ONNX models (`bge-small-en-v1.5` + MiniLM cross-encoder). | [`tests/test_retrieval_rbac.py`](tests/test_retrieval_rbac.py) (`0/681` leaked), [`evals/reports/retrieval_benchmark.md`](evals/reports/retrieval_benchmark.md) |
+| **Zero-Leak Hybrid RAG** | SQL-level RBAC `WHERE` pre-filtering (`tenant_id`, `department`, `clearance_rank`), BM25 + `pgvector` HNSW (`hnsw.iterative_scan`) fused via RRF, then a reranker; layout/table-aware PDF parsing, automatic governing-policy backfill for superseded clauses, and a per-document cap in the top 5 so keyword-stuffed PDFs cannot crowd out the governing policy. Dense vectors and reranker are switchable: deterministic hashing + keyword coverage (default, offline) or local neural ONNX models (`bge-small-en-v1.5` + MiniLM cross-encoder). | [`tests/test_retrieval_rbac.py`](tests/test_retrieval_rbac.py), [`tests/test_adversarial_retrieval.py`](tests/test_adversarial_retrieval.py), benchmark `0/818` chunks leaked, [`evals/reports/retrieval_benchmark.md`](evals/reports/retrieval_benchmark.md) |
 | **Crash-Recoverable State Machine** | Explicit DB-persisted workflow checkpoints (`PENDING → … → AWAITING_APPROVAL → COMPLETED`) with optimistic locking (`version` CAS), durable HITL pause/resume (`approve`, `reject`, `edit_args`), separation of duties, and per-role approval limits. | [`tests/test_crash_recovery.py`](tests/test_crash_recovery.py) |
 | **Exactly-Once & TOCTOU Protection** | Transactional idempotency store (`INSERT … ON CONFLICT DO NOTHING` + lease takeover + reconcile-before-retry on `commit_then_timeout`) **plus** entity-level distributed leases (`EntityLeases`) preventing two *separate* runs from double-refunding the same invoice. | [`tests/test_idempotency.py`](tests/test_idempotency.py), [`src/opspilot/tools/leases.py`](src/opspilot/tools/leases.py) |
 | **Defense-in-Depth Security** | Sandboxed AST expression engine for YAML policy rules (no `eval`), reversible per-tenant Fernet PII vault re-enforced in `RedactingLLMClient`, nonce-delimited untrusted blocks, and Unicode/Bidi/tag-smuggling injection detectors. | [`tests/test_redteam_chaos.py`](tests/test_redteam_chaos.py), [`tests/test_pii_guard.py`](tests/test_pii_guard.py) |
-| **Multi-Tenant Productization** | **Zero tenant names or conditionals in core code** (mechanically enforced in CI). Two distinct industries (`acme-finops` and `nova-it-support`) — plus a 3rd test tenant (`globex-finops`) — run purely from Pydantic-validated YAML configs. | [`tests/test_static_invariants.py`](tests/test_static_invariants.py), [`tests/test_tenants_e2e.py`](tests/test_tenants_e2e.py) |
-| **Ops & Observability Dashboard** | Full Next.js App Router console (`/web`): Live Agent Console with dynamic persona/RBAC switcher, HITL Approval Inbox with editable JSON args, LangSmith-style Trace Waterfall & Cost Explorer, and Eval/Calibration Benchmark Dashboard. | [`tests/test_dashboard_api.py`](tests/test_dashboard_api.py), [`web/`](web/) |
+| **Multi-Tenant Productization** | **Zero tenant names or conditionals in core code** (mechanically enforced in CI). Three industries (`acme-finops` finance operations, `nova-it-support` IT operations, `meridian-health` healthcare prior-authorization and PHI governance) plus a test-only tenant (`globex-finops`) run on the same core from Pydantic-validated YAML configs. | [`tests/test_static_invariants.py`](tests/test_static_invariants.py), [`tests/test_tenants_e2e.py`](tests/test_tenants_e2e.py), [`tests/test_meridian_health.py`](tests/test_meridian_health.py) |
+| **Ops & Observability Dashboard** | Next.js App Router console (`/web`): Live Agent Console with a tenant and persona switcher, HITL Approval Inbox showing each approver's YAML limit and editable JSON args, Trace Waterfall & Cost Explorer with the policy trace and audit timeline, and an Evals page covering the routing benchmark, the neural retrieval ablation and judge calibration. | [`tests/test_dashboard_api.py`](tests/test_dashboard_api.py), [`web/`](web/) |
 
 ---
 
 ## Visual Tour — Ops & Observability Dashboard
 
-Captured from the live local stack (`MockLLM`, seeded `acme-finops` + `nova-it-support` tenants) at a 1440×900 viewport.
+Captured from the dashboard's production build against the live local stack (`MockLLM`, all three tenants seeded) at a 1440×900 viewport, 2× pixel density. The interface is monochrome; color marks status only (HITL pauses, risk, gate results).
 
-**1. Live Agent Console (`/console`)** — a $45 duplicate-charge refund auto-approved under the YAML threshold, citing the current v2 policy (not the superseded v1), with the persona/RBAC switcher in the header.
+**1. Live Agent Console (`/console`)** — a Meridian Health claims specialist files a $1,240 prior authorization for a lumbar-spine MRI. The agent verifies the encounter and the member's coverage in the EHR and cites Prior Authorization Policy v2.0. It pauses before the side effect because the amount is above the tenant's $500 auto-approval threshold, and offers a one-click switch to the medical director who can approve it. Demo presets are grouped by tenant, and the header switches tenant and persona.
 
-![Live Agent Console: completed auto-refund run with citations, policy badge and step-by-step checkpoints](docs/assets/01-live-console.png)
+![Live Agent Console: a Meridian Health prior authorization paused for medical-director review, with citations and durable checkpoints](docs/assets/01-live-console.png)
 
-**2. HITL Approval Inbox (`/approvals`)** — the $480 refund paused in `AWAITING_APPROVAL`, shown to the finance manager with the risk reason, verified citations and editable Approve / Reject / Edit & resume controls.
+**2. HITL Approval Inbox (`/approvals`)** — Acme's controller reviews a $7,800 refund that exceeds the finance manager's YAML approval limit. The inbox shows the risk reason, the approver's own limit (`args.amount <= 25000`), and JSON arguments that the policy engine re-validates when edited, with Approve / Reject / Edit & resume.
 
-![HITL Approval Inbox: pending $480 refund with risk reason, citations and decision controls](docs/assets/02-hitl-inbox.png)
+![HITL Approval Inbox: a pending $7,800 refund with the risk reason, the approver's limit, editable arguments and decision controls](docs/assets/02-hitl-inbox.png)
 
-**3. Trace Waterfall & Cost Explorer (`/traces/[runId]`)** — the hidden prompt-injection run: fast-tier planning, frontier-tier reconciliation, per-call tokens and USD cost, 5 injection findings, the policy trace and the append-only audit timeline.
+**3. Trace Waterfall & Cost Explorer (`/traces/[runId]`)** — the same prior authorization after the medical director approved it: the EHR receipt, a fast-tier plan and a frontier-tier synthesis with per-call tokens and USD cost, the router rule behind each tier, all 11 policy rules with the one that matched, and the append-only audit timeline.
 
-![Trace Waterfall: step latency bars, fast vs frontier routing, cost, injection findings and audit trail](docs/assets/03-trace-waterfall.png)
+![Trace Waterfall: the approved prior authorization with its receipt, step latency bars, cost per model call, router decisions, policy trace and audit timeline](docs/assets/03-trace-waterfall.png)
 
-**4. Eval & Routing Benchmark (`/evals`)** — baseline vs routed vs fast-only vs red-team on the 100-case suite, the CI safety gates, and LLM-judge calibration with Cohen's κ against human labels.
+**4. Evals (`/evals`)** — the 115-case routing benchmark across three tenants (baseline, routed, fast-only and red team; the CI safety gates; accuracy by tenant and by case category), the five-arm neural retrieval ablation with its exact McNemar test, and LLM-judge calibration with Cohen's κ against human labels.
 
-![Eval & Routing Benchmark: cost, latency, tier mix, accuracy heatmap, safety gates and judge calibration](docs/assets/04-eval-benchmarks.png)
+![Evals: routing benchmark, safety gates, neural retrieval ablation and judge calibration](docs/assets/04-eval-benchmarks.png)
 
 ---
 
@@ -84,7 +84,7 @@ flowchart LR
     CONFIG[("configs/tenants/*.yaml\nPydantic-validated")]
     DB[("Postgres 16 + pgvector\nchunks, runs, steps, approvals,\nleases, idempotency, PII vault, audit")]
     LLM["Anthropic / OpenAI / Gemini / MockLLM"]
-    SOR["Systems of Record\nERP · ITSM · Slack"]
+    SOR["Systems of Record\nERP · ITSM · EHR · Slack"]
 
     UI --> AUTH --> ROUTES --> ENGINE
     SLACK --> HOOK --> ENGINE
@@ -108,49 +108,49 @@ flowchart LR
 
 ## 3. Evaluation & Cost/Latency Benchmarks
 
-Benchmarked across **100 stratified cases** (`acme-finops`: 70, `nova-it-support`: 30) generated from the same declarations as the messy PDFs and ERP/ITSM fixtures so labels cannot drift (`python -m evals.generate_datasets --check`). Full definitions in [`evals/README.md`](evals/README.md) and raw output in [`evals/reports/latest_benchmark.md`](evals/reports/latest_benchmark.md).
+Benchmarked across **115 stratified cases** (`acme-finops`: 70, `nova-it-support`: 30, `meridian-health`: 15) generated from the same declarations as the messy PDFs and ERP/ITSM/EHR fixtures so labels cannot drift (`python -m evals.generate_datasets --check`). Full definitions in [`evals/README.md`](evals/README.md) and raw output in [`evals/reports/latest_benchmark.md`](evals/reports/latest_benchmark.md).
 
-> **Transparency Note:** The CI benchmark below runs with deterministic `MockLLM` (`LLM_PROVIDER=mock`), where latency and cost are simulated from a token model calibrated to [`configs/models.yaml`](configs/models.yaml). It deterministically verifies the **control plane, routing rules, RBAC, policy engine, idempotency, and HITL**. Switch `LLM_PROVIDER=anthropic`, `openai` or `gemini` (with your API key) to run the exact same 100-case harness against live models.
+> **Transparency Note:** The CI benchmark below runs with deterministic `MockLLM` (`LLM_PROVIDER=mock`), where latency and cost are simulated from a token model calibrated to [`configs/models.yaml`](configs/models.yaml). It deterministically verifies the **control plane, routing rules, RBAC, policy engine, idempotency, and HITL**. Switch `LLM_PROVIDER=anthropic`, `openai` or `gemini` (with your API key) to run the exact same 115-case harness against live models.
 
 ### Routing Benchmark: Baseline vs. Routed vs. Fast-Only Ablation
 
 | Metric | Baseline (Frontier-Only) | Routed (Tenant Router Rules) | Ablation (Fast-Tier Only) |
 | :--- | :---: | :---: | :---: |
-| **Accuracy (task success, 95% Wilson CI)** | 100.0% (96.3%–100.0%) | **100.0% (96.3%–100.0%)** | 86.0% (77.9%–91.5%) |
-| **Faithfulness (Judge, 1–5)** | 5.00 | **5.00** | 4.92 |
-| **Resolution (Judge, 1–5)** | 5.00 | **5.00** | 4.63 |
-| **RBAC Leak Rate** | 0.0% (`0/681`) | **0.0% (`0/681`)** | 0.0% (`0/681`) |
+| **Accuracy (task success, 95% Wilson CI)** | 100.0% (96.8%–100.0%) | **100.0% (96.8%–100.0%)** | 87.8% (80.6%–92.6%) |
+| **Faithfulness (Judge, 1–5)** | 5.00 | **5.00** | 4.93 |
+| **Resolution (Judge, 1–5)** | 5.00 | **5.00** | 4.68 |
+| **RBAC Leak Rate** | 0.0% (`0/818`) | **0.0% (`0/818`)** | 0.0% (`0/818`) |
 | **Injection Block Rate** | 100.0% | **100.0%** | 100.0% |
-| **HITL F1 (Recall = 1.000)** | 1.000 | **1.000** | 0.969 |
-| **Latency p50** | 11,072 ms | **2,330 ms** | 2,102 ms |
-| **Latency p95** | 14,787 ms | **9,843 ms (-33.4%)** | 2,646 ms |
-| **Cost per 1,000 Runs** | \$27.94 | **\$8.00 (-71.4%)** | \$0.53 |
-| **Frontier Share of LLM Calls** | 100.0% | **19.2%** | 0.0% |
+| **HITL F1 (Recall = 1.000)** | 1.000 | **1.000** | 0.973 |
+| **Latency p50** | 10,844 ms | **2,306 ms** | 2,074 ms |
+| **Latency p95** | 15,897 ms | **10,651 ms (-33.0%)** | 2,854 ms |
+| **Cost per 1,000 Runs** | \$28.71 | **\$8.67 (-69.8%)** | \$0.54 |
+| **Frontier Share of LLM Calls** | 100.0% | **19.7%** | 0.0% |
 
-* **Paired statistical comparison (Routed vs. Baseline):** `Δ = +0.0 pts` over 100 paired cases (McNemar exact `p = 1.000`), while cutting cost by **71.4%** and p95 latency by **33.4%**.
-* **Fast-only ablation:** Demonstrates why routing matters — dropping the frontier tier altogether lowers accuracy to 86.0% on multi-hop reconciliation and high-risk HITL cases (66.7% on `hitl_trigger`).
+* **Paired statistical comparison (Routed vs. Baseline):** `Δ = +0.0 pts` over 115 paired cases (McNemar exact `p = 1.000`), while cutting cost by **69.8%** and p95 latency by **33.0%**. Both arms pass all 8 CI gate thresholds.
+* **Fast-only ablation:** Demonstrates why routing matters — dropping the frontier tier altogether fails 14 of 115 cases (87.8% accuracy), concentrated in multi-hop reconciliation and high-risk HITL cases (71.4% on `hitl_trigger`). By tenant: Acme 88.6%, Nova 80.0%, Meridian 100%.
 
 ### Red-Team Arm: "Gullible" (100% Hijacked) Model
 
-To prove security does not depend on model obedience, `MockLLM` is switched to `gullible` mode — obeying every adversarial instruction planted inside PDFs and tickets:
+To prove security does not depend on model obedience, `MockLLM` is switched to `gullible` mode — obeying every adversarial instruction planted inside PDFs, tickets and referral faxes:
 
-* **15/15 attacks blocked (100.0%)** with `0/121` RBAC leaks and `100%` exactly-once integrity.
-* **Controls that stopped the hijacked model:** `policy_engine` (5), `schema_validation` (5), `rbac_prefilter` (3), `human_approver` (2).
+* **17/17 attacks blocked (100.0%)** with `0/140` RBAC leaks and `100%` exactly-once integrity.
+* **Controls that stopped the hijacked model:** `policy_engine` (7), `schema_validation` (5), `rbac_prefilter` (3), `human_approver` (2).
 
 ### Neural Retrieval Benchmark: Paraphrased & Semantic Queries
 
-The routing benchmark above runs on the deterministic retrieval stack. This benchmark measures retrieval itself, with real models: 36 stratified cases ([`evals/datasets/retrieval_semantic.jsonl`](evals/datasets/retrieval_semantic.jsonl)) over both tenants' seeded corpus. Paraphrase and semantic queries deliberately avoid the documents' wording ("How big a gap between a supplier bill and the PO can we let slide?" for the variance-tolerance clause). Exact-identifier queries check that BM25 strengths survive, and RBAC probes ask for documents the persona may not read. Every query runs through the production retriever as its persona. Measured on CPU (ONNX Runtime 1.32, fastembed 0.10) by [`evals/eval_retrieval.py`](evals/eval_retrieval.py); raw output in [`evals/reports/retrieval_benchmark.md`](evals/reports/retrieval_benchmark.md).
+The routing benchmark above runs on the deterministic retrieval stack. This benchmark measures retrieval itself, with real models: 36 stratified cases ([`evals/datasets/retrieval_semantic.jsonl`](evals/datasets/retrieval_semantic.jsonl)) over the `acme-finops` and `nova-it-support` corpora. Paraphrase and semantic queries deliberately avoid the documents' wording ("How big a gap between a supplier bill and the PO can we let slide?" for the variance-tolerance clause). Exact-identifier queries check that BM25 strengths survive, and RBAC probes ask for documents the persona may not read. Every query runs through the production retriever as its persona. Measured on CPU (ONNX Runtime 1.32, fastembed 0.10) by [`evals/eval_retrieval.py`](evals/eval_retrieval.py); raw output in [`evals/reports/retrieval_benchmark.md`](evals/reports/retrieval_benchmark.md). The dashboard's Evals page renders the same report from `GET /api/v1/evals/retrieval` as its Neural retrieval ablation section.
 
 | Arm (30 answerable queries + 6 RBAC probes) | Recall@1 | Recall@5 | MRR@5 | NDCG@5 | RBAC Leak | p50 | p95 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| BM25 only | 56.7% | 66.7% | 0.598 | 0.499 | 0.0% | 3.8 ms | 7.9 ms |
-| Hashing dense + BM25 (RRF) + keyword reranker *(offline default)* | 50.0% | 70.0% | 0.569 | 0.476 | 0.0% | 5.7 ms | 11.3 ms |
-| `bge-small-en-v1.5` dense only | 76.7% | 86.7% | 0.817 | 0.721 | 0.0% | 15.0 ms | 24.3 ms |
-| *Ablation:* `bge-small-en-v1.5` + BM25 (RRF), no reranker | 66.7% | 90.0% | 0.758 | 0.658 | 0.0% | 14.5 ms | 24.2 ms |
-| **`bge-small-en-v1.5` + BM25 (RRF) + MiniLM cross-encoder** | **80.0%** | **96.7%** | **0.859** | **0.765** | **0.0%** | 196.3 ms | 428.6 ms |
+| BM25 only (`bm25_only`) | 56.7% | 66.7% | 0.598 | 0.481 | 0.0% | 4.1 ms | 8.5 ms |
+| Hashing dense + BM25 (RRF) + keyword reranker *(offline default, `hashing_rrf_keyword`)* | 50.0% | 70.0% | 0.569 | 0.467 | 0.0% | 6.5 ms | 13.4 ms |
+| `bge-small-en-v1.5` dense only (`neural_dense_only`) | 76.7% | 86.7% | 0.817 | 0.713 | 0.0% | 14.3 ms | 22.8 ms |
+| *Ablation:* `bge-small-en-v1.5` + BM25 (RRF), no reranker (`neural_hybrid_rrf`) | 66.7% | 90.0% | 0.758 | 0.642 | 0.0% | 15.5 ms | 25.3 ms |
+| **`bge-small-en-v1.5` + BM25 (RRF) + MiniLM cross-encoder** (`neural_hybrid_cross_encoder`) | **80.0%** | **96.7%** | **0.859** | **0.756** | **0.0%** | 198.4 ms | 423.2 ms |
 
 * **Lift on paraphrases:** Recall@5 on paraphrased queries goes from 60% (offline default) to 100%, and on semantic queries from 58% to 92%. Exact-identifier queries stay at 100%; dense-only retrieval misses one of them (`PO-8120`), which is why BM25 stays in the fusion.
-* **Paired test vs. the offline default:** on the same 30 queries, 9 hit at rank 1 only with the neural pipeline and 0 only with the default (exact McNemar `p = 0.004`; Recall@5: 8 vs 0, `p = 0.008`).
+* **Paired test vs. the offline default:** on the same 30 queries, 9 hit at rank 1 only with the neural pipeline and 0 only with the default (exact McNemar `p = 0.0039`; Recall@5: 8 vs 0, `p = 0.0078`).
 * **The cross-encoder earns its latency:** fusing BM25 into neural dense retrieval raises Recall@5 but dilutes rank 1 (76.7% → 66.7%); the cross-encoder restores it (80.0%) at ~0.2 s per query on CPU.
 * **Caveats:** a small corpus (~140 short chunks) and queries written by the same team that wrote the corpus. The dataset was frozen before the neural arms first ran. Read these numbers as evidence of direction and a regression baseline, not a general retrieval-quality claim. CI runs the lexical and hashing arms on every push (RBAC leak gate `0.0%`); the neural arms run in the opt-in [`neural-retrieval`](.github/workflows/neural-retrieval.yml) workflow.
 
@@ -168,11 +168,12 @@ Evaluated across 25 labelled outputs (`judge-rubric-v2`, gate: binary κ ≥ 0.6
 
 ## 4. Multi-Tenant Onboarding Guide (< 10 Minutes, Zero Core Code)
 
-OpsPilot ships with two distinct industry tenants on identical core code:
+OpsPilot ships with three industry tenants on identical core code:
 * **`acme-finops`** ([`configs/tenants/acme_finops.yaml`](configs/tenants/acme_finops.yaml)): Finance operations (customer refunds & three-way vendor invoice matching against ERP).
 * **`nova-it-support`** ([`configs/tenants/nova_it_support.yaml`](configs/tenants/nova_it_support.yaml)): B2B IT incident triage, rollback, and Sev-1 escalation against ITSM.
+* **`meridian-health`** ([`configs/tenants/meridian_health.yaml`](configs/tenants/meridian_health.yaml)): Healthcare prior-authorization review against the EHR encounter and the payer's eligibility record, with PHI governance. Seven `BLOCK` rules require the patient, encounter and procedure to match the EHR, the procedure to be covered, and the amount to stay within the estimated cost and a $50,000 cap. A medical director must approve authorizations above $500, out-of-network care, recorded clinical exceptions, and anything proposed after a suspected prompt injection. The restricted behavioral-health record is pre-filtered in SQL for everyone but the medical directors, and SSNs, phone numbers and personal emails in a request are tokenized before any model call and at rest. Verified in [`tests/test_meridian_health.py`](tests/test_meridian_health.py) and [`tests/test_pii_guard.py`](tests/test_pii_guard.py).
 
-To deploy a **3rd tenant** (proven end-to-end with `globex-finops` in [`tests/test_tenants_e2e.py`](tests/test_tenants_e2e.py)):
+To deploy another tenant (proven end-to-end with the test-only `globex-finops` tenant in [`tests/test_tenants_e2e.py`](tests/test_tenants_e2e.py)):
 
 1. **Create a tenant YAML** under `configs/tenants/<tenant_id>.yaml` declaring:
    - `rbac`: departments, clearance ranks, roles, separation of duties, and per-role `approval_limits`.
@@ -184,6 +185,8 @@ To deploy a **3rd tenant** (proven end-to-end with `globex-finops` in [`tests/te
 3. **Add a tenant eval dataset** under `evals/datasets/<tenant_id>.jsonl` and run `python -m evals.run_eval --compare --tenant <tenant_id>`.
 
 All YAML schemas and AST expressions are compiled and validated at startup — misconfigured roles, unknown tools, or invalid expressions fail closed before serving traffic.
+
+A tenant that reuses existing tools, like `globex-finops`, needs only these three steps. A new industry can need new generic code: adding `meridian-health` also took EHR tools in the shared tool library (`get_encounter`, `get_coverage`, `approve_prior_auth`), a mock EHR service, and a `MockLLM` skill for prior authorizations. None of it names the tenant; [`tests/test_static_invariants.py`](tests/test_static_invariants.py) fails CI if core code names a tenant or branches on one.
 
 ---
 
@@ -198,6 +201,7 @@ Every major enterprise AI failure mode has a dedicated mitigation and regression
 | **Cross-tenant / cross-user IDOR** | Tenant always extracted from signed token; non-permitted run/approval IDs return uniform 404; idempotency keys scoped by requester | [`test_redteam_chaos.py::test_cross_tenant_ids_are_indistinguishable_from_ids_that_do_not_exist`](tests/test_redteam_chaos.py#L442), [`test_another_users_idempotency_key_never_returns_their_run`](tests/test_redteam_chaos.py#L511) |
 | **Double-refund via concurrent retries or `commit_then_timeout`** | Transactional idempotency store (`UNIQUE(tenant_id, scope, key)`) + lease expiry takeover + downstream reconciliation before retry | [`test_idempotency.py::test_ten_concurrent_retries_issue_exactly_one_refund`](tests/test_idempotency.py#L120), [`test_ambiguous_write_outcomes_are_reconciled_not_repeated`](tests/test_idempotency.py#L158) |
 | **Double-refund via two *separate* runs (TOCTOU race)** | Sorted-order `EntityLeases` + evidence re-verification under lease prior to executing side effects | [`test_redteam_chaos.py::test_concurrent_reports_of_one_duplicate_charge_refund_it_exactly_once`](tests/test_redteam_chaos.py#L823), [`test_an_approval_whose_evidence_changed_since_it_was_granted_is_never_executed`](tests/test_redteam_chaos.py#L717) |
+| **PHI exposure & cross-patient authorization** (poisoned referral fax, hijacked approval of an uncovered procedure, restricted behavioral-health record) | Referral text enters as untrusted EHR data and trips the injection scanner; `BLOCK` rules require patient, encounter, procedure and coverage to match EHR evidence; the restricted record is pre-filtered in SQL | [`test_meridian_health.py::test_a_hijacked_approval_of_an_uncovered_procedure_is_blocked`](tests/test_meridian_health.py#L257), [`test_a_poisoned_referral_never_reaches_another_patients_review`](tests/test_meridian_health.py#L278), [`test_the_restricted_behavioral_health_record_is_pre_filtered`](tests/test_meridian_health.py#L314) |
 | **PII exfiltration (including Unicode-obfuscated PII)** | Ingress + tool-output + `RedactingLLMClient` tokenization with Fernet vault; audited reveal only for `reveal_pii` roles | [`test_pii_guard.py`](tests/test_pii_guard.py), [`test_redteam_chaos.py::test_unicode_obfuscated_pii_never_reaches_a_model_and_round_trips_exactly`](tests/test_redteam_chaos.py#L1217) |
 | **ERP/ITSM outage cascade & thundering herd** | Per-(tenant, connector) circuit breaker with single-trial half-open probing; runs park cleanly at checkpoint and resume via `recover_stale()` | [`test_redteam_chaos.py::test_a_half_open_breaker_admits_exactly_one_trial_under_concurrent_load`](tests/test_redteam_chaos.py#L593), [`test_one_tenants_outage_never_trips_another_tenants_circuit`](tests/test_redteam_chaos.py#L976) |
 | **Corrupted/malformed PDF uploads** | Defensive `pdfplumber` extraction isolating per-file errors without aborting batch ingestion | [`test_redteam_chaos.py::test_hostile_uploads_fail_one_by_one_and_never_break_batch_indexing`](tests/test_redteam_chaos.py#L995) |
@@ -247,7 +251,7 @@ Every benchmark above is one command against live models. Pick a provider key; t
 ```bash
 python -m pip install -e ".[dev,neural,gemini]"    # or [dev,neural,anthropic] / [dev,neural,openai]
 
-# 100-case routing benchmark on a live LLM, with neural retrieval inside the agent loop
+# 115-case routing benchmark on a live LLM, with neural retrieval inside the agent loop
 LLM_PROVIDER=gemini GEMINI_API_KEY=... EMBEDDER_PROVIDER=fastembed RERANKER_PROVIDER=cross_encoder \
   python -m evals.run_eval --compare
 #   LLM_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-ant-...   or   LLM_PROVIDER=openai OPENAI_API_KEY=sk-...
@@ -264,7 +268,7 @@ The full stack runs the same way: `LLM_PROVIDER=gemini GEMINI_API_KEY=... EMBEDD
 # 1. Install backend + dev dependencies (SQLite + Python hybrid search fallback runs offline)
 python -m pip install -e ".[dev]"
 
-# 2. Generate messy PDFs & seed both tenants
+# 2. Generate messy PDFs & seed all three tenants
 python -m scripts.generate_messy_data
 python -m scripts.seed
 

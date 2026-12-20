@@ -35,14 +35,21 @@ interface CallInit {
   signal?: AbortSignal;
 }
 
+/** loading: catalog or token on its way; ready: signed in; failed: the catalog or the sign-in failed (see TopNav). */
+export type SessionStatus = "loading" | "ready" | "failed";
+
 interface SessionContextValue {
   catalog: Catalog | null;
   catalogError: ApiError | null;
+  catalogLoading: boolean;
   reloadCatalog: () => void;
   session: Session | null;
+  sessionStatus: SessionStatus;
   signingIn: boolean;
   authError: ApiError | null;
   signIn: (tenantId: string, userId: string) => Promise<Session>;
+  /** Repeats the last sign-in attempt (null before the first one). */
+  retrySignIn: (() => void) | null;
   call: <T>(path: string, init?: CallInit) => Promise<T>;
   tenant: CatalogTenant | null;
   user: CatalogUser | null;
@@ -71,15 +78,18 @@ function store(session: Session): void {
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [catalogError, setCatalogError] = useState<ApiError | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogVersion, setCatalogVersion] = useState(0);
   const [session, setSession] = useState<Session | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<ApiError | null>(null);
+  const [lastAttempt, setLastAttempt] = useState<{ tenantId: string; userId: string } | null>(null);
   const sessionRef = useRef<Session | null>(null);
 
   const signIn = useCallback(async (tenantId: string, userId: string): Promise<Session> => {
     setSigningIn(true);
     setAuthError(null);
+    setLastAttempt({ tenantId, userId });
     try {
       const issued = await apiFetch<TokenResponse>("/api/v1/auth/token", {
         body: { tenant_id: tenantId, user_id: userId },
@@ -106,6 +116,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    setCatalogLoading(true);
     apiFetch<Catalog>("/api/v1/dev/catalog")
       .then((loaded) => {
         if (cancelled) return;
@@ -115,6 +126,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .catch((error: unknown) => {
         if (cancelled) return;
         setCatalogError(error instanceof ApiError ? error : new ApiError(0, "client_error", String(error)));
+      })
+      .finally(() => {
+        if (!cancelled) setCatalogLoading(false);
       });
     return () => {
       cancelled = true;
@@ -177,21 +191,34 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [session],
   );
 
+  const retrySignIn = useMemo(
+    () => (lastAttempt ? () => void signIn(lastAttempt.tenantId, lastAttempt.userId).catch(() => undefined) : null),
+    [lastAttempt, signIn],
+  );
+  const sessionStatus: SessionStatus = session
+    ? "ready"
+    : catalogError || (authError && !signingIn)
+      ? "failed"
+      : "loading";
+
   const value = useMemo<SessionContextValue>(
     () => ({
       catalog,
       catalogError,
+      catalogLoading,
       reloadCatalog: () => setCatalogVersion((v) => v + 1),
       session,
+      sessionStatus,
       signingIn,
       authError,
       signIn,
+      retrySignIn,
       call,
       tenant,
       user,
       can,
     }),
-    [catalog, catalogError, session, signingIn, authError, signIn, call, tenant, user, can],
+    [catalog, catalogError, catalogLoading, session, sessionStatus, signingIn, authError, signIn, retrySignIn, call, tenant, user, can],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

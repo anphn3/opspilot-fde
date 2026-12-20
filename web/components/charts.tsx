@@ -1,10 +1,12 @@
 "use client";
 
-// A small chart kit in plain HTML/CSS following the dataviz method: thin marks (14px bars, 4px rounded data-end,
-// square at the baseline), a 2px surface gap between touching fills, a 2px surface ring on markers, hairline
-// solid gridlines, dashed reference lines with their name and number, a legend for two or more series, a hover
-// and focus tooltip on every mark (rows are the hit target, larger than the mark) and a table view twin for every
-// chart. Labels are rendered as React text (never HTML strings): they come from API data.
+// A small chart kit in plain HTML/CSS following the dataviz method, in the dashboard's monochrome system: thin marks
+// (14px bars, 4px rounded data end, square at the baseline), a 2px surface gap between touching fills, a 2px surface
+// ring on markers, solid hairline gridlines, dashed reference lines with their name and number, a legend for two or
+// more series, a hover and focus tooltip on every mark (rows are the hit target, larger than the mark) and a table
+// view twin for every chart. Marks use the validated gray ramps in globals.css: one series in ink, ordinal pairs as
+// two gray steps (and two marker shapes), magnitude as a sequential gray ramp. Labels are rendered as React text
+// (never HTML strings): they come from API data.
 
 import {
   createContext,
@@ -12,6 +14,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type FocusEvent,
   type MouseEvent,
   type ReactNode,
@@ -56,13 +59,18 @@ export interface Column {
 
 export function DataTable({ columns, rows, caption }: { columns: Column[]; rows: Record<string, ReactNode>[]; caption?: string }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-left text-xs">
+    // Positioned, so visually hidden text in a cell (absolute) scrolls and clips with the table instead of widening the page.
+    <div className="relative overflow-x-auto">
+      <table className="w-full border-collapse text-left text-meta">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead>
           <tr className="border-b border-line">
             {columns.map((column) => (
-              <th key={column.key} scope="col" className={`px-2 py-1.5 font-medium text-ink-2 ${column.align === "right" ? "text-right" : ""}`}>
+              <th
+                key={column.key}
+                scope="col"
+                className={`py-2 pr-4 font-semibold text-ink-2 last:pr-0 ${column.align === "right" ? "text-right" : ""}`}
+              >
                 {column.label}
               </th>
             ))}
@@ -72,7 +80,7 @@ export function DataTable({ columns, rows, caption }: { columns: Column[]; rows:
           {rows.map((row, index) => (
             <tr key={index} className="border-b border-line last:border-0">
               {columns.map((column) => (
-                <td key={column.key} className={`px-2 py-1.5 text-ink ${column.align === "right" ? "text-right tabular" : ""}`}>
+                <td key={column.key} className={`py-2 pr-4 text-ink last:pr-0 ${column.align === "right" ? "text-right" : ""}`}>
                   {row[column.key]}
                 </td>
               ))}
@@ -84,6 +92,7 @@ export function DataTable({ columns, rows, caption }: { columns: Column[]; rows:
   );
 }
 
+/** A chart as a flat figure: title row, an optional legend, the plot (or its table twin), an optional footnote. */
 export function ChartCard({
   title,
   subtitle,
@@ -93,7 +102,7 @@ export function ChartCard({
   footnote,
 }: {
   title: string;
-  subtitle?: string;
+  subtitle?: ReactNode;
   legend?: ReactNode;
   table: ReactNode;
   children: ReactNode;
@@ -108,7 +117,7 @@ export function ChartCard({
         const frame = plot.current?.getBoundingClientRect();
         const mark = target.getBoundingClientRect();
         if (!frame) return;
-        const x = Math.min(Math.max(mark.left - frame.left + mark.width / 2, 90), Math.max(frame.width - 90, 90));
+        const x = Math.min(Math.max(mark.left - frame.left + mark.width / 2, 96), Math.max(frame.width - 96, 96));
         setTip({ ...content, x, y: mark.top - frame.top });
       },
       hide() {
@@ -118,17 +127,17 @@ export function ChartCard({
     [],
   );
   return (
-    <figure className="rounded-xl border border-line bg-surface p-4">
-      <header className="mb-3 flex items-start justify-between gap-3">
-        <div>
+    <figure className="min-w-0">
+      <header className="mb-3 flex items-start justify-between gap-4">
+        <div className="min-w-0">
           <figcaption className="text-sm font-semibold text-ink">{title}</figcaption>
-          {subtitle && <p className="mt-0.5 text-xs text-ink-2">{subtitle}</p>}
+          {subtitle && <p className="mt-0.5 text-meta text-ink-2">{subtitle}</p>}
         </div>
         <button
           type="button"
           onClick={() => setTableView((v) => !v)}
-          aria-pressed={tableView}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line px-2 py-1 text-xs text-ink-2 hover:bg-surface-2 hover:text-ink"
+          aria-label={`${tableView ? "Chart" : "Table"} view of ${title}`}
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-meta text-ink-2 transition-colors hover:bg-subtle hover:text-ink"
         >
           <Icon name={tableView ? "chart" : "table"} size={12} /> {tableView ? "Chart" : "Table"}
         </button>
@@ -139,10 +148,10 @@ export function ChartCard({
         {tip && !tableView && (
           <div
             role="tooltip"
-            className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full rounded-lg border border-line bg-surface px-2.5 py-1.5 shadow-lg"
-            style={{ left: tip.x, top: tip.y - 6 }}
+            className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full rounded-md border border-line bg-raised px-2.5 py-1.5"
+            style={{ left: tip.x, top: tip.y - 6, boxShadow: "var(--float-shadow)" }}
           >
-            <p className="text-sm font-semibold text-ink tabular">{tip.value}</p>
+            <p className="text-sm font-semibold text-ink">{tip.value}</p>
             <p className="text-xs text-ink-2">{tip.label}</p>
             {tip.extra?.map((line) => (
               <p key={line} className="text-xs text-ink-2">
@@ -152,23 +161,42 @@ export function ChartCard({
           </div>
         )}
       </div>
-      {footnote && <p className="mt-3 text-[11px] text-ink-2">{footnote}</p>}
+      {footnote && <p className="mt-3 text-meta text-ink-2">{footnote}</p>}
     </figure>
   );
 }
 
-export function Legend({ items }: { items: { key: string; label: string; color: string; shape?: "rect" | "dot" | "line" }[] }) {
+type Swatch = "rect" | "dot" | "ring" | "line";
+
+/** Legend keys mirror the mark: a bar swatch, a filled or hollow marker, or a dashed reference line. */
+function SwatchGlyph({ shape, color }: { shape: Swatch; color: string }) {
+  if (shape === "line") {
+    return (
+      <svg width="16" height="8" aria-hidden="true">
+        <line x1="0" y1="4" x2="16" y2="4" stroke={color} strokeWidth="1.5" strokeDasharray="4 3" />
+      </svg>
+    );
+  }
+  if (shape === "dot" || shape === "ring") {
+    return (
+      <svg width="12" height="12" aria-hidden="true">
+        <circle cx="6" cy="6" r="4" fill={shape === "dot" ? color : "var(--page)"} stroke={color} strokeWidth="2" />
+      </svg>
+    );
+  }
   return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2">
+    <svg width="12" height="10" aria-hidden="true">
+      <rect width="12" height="10" rx="2" fill={color} />
+    </svg>
+  );
+}
+
+export function Legend({ items }: { items: { key: string; label: string; color: string; shape?: Swatch }[] }) {
+  return (
+    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-meta text-ink-2">
       {items.map((item) => (
         <li key={item.key} className="flex items-center gap-1.5">
-          {item.shape === "dot" ? (
-            <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: item.color }} />
-          ) : item.shape === "line" ? (
-            <span className="inline-block h-0 w-4 border-t-[1.5px] border-dashed" style={{ borderColor: item.color }} />
-          ) : (
-            <span className="inline-block h-2.5 w-3 rounded-[2px]" style={{ background: item.color }} />
-          )}
+          <SwatchGlyph shape={item.shape ?? "rect"} color={item.color} />
           {item.label}
         </li>
       ))}
@@ -176,7 +204,7 @@ export function Legend({ items }: { items: { key: string; label: string; color: 
   );
 }
 
-// ---- horizontal bars, one hue (a single measure per named row) ----------------------------------------------
+// ---- horizontal bars, one series (a single measure per named row) -------------------------------------------
 export interface BarRow {
   key: string;
   label: string;
@@ -185,30 +213,38 @@ export interface BarRow {
   extra?: string[];
 }
 
-export function BarList({ rows, color = "var(--series-1)", labelWidth = 128 }: { rows: BarRow[]; color?: string; labelWidth?: number }) {
+/** One series in ink. With `highlight`, that row stays ink and the rest recede (emphasis, not a second series). */
+export function BarList({ rows, highlight, labelWidth = 128 }: { rows: BarRow[]; highlight?: string; labelWidth?: number }) {
   const tip = useTip();
   const top = Math.max(...rows.map((r) => r.value), 0) || 1;
   return (
     <div className="space-y-1">
-      {rows.map((row) => (
-        <div
-          key={row.key}
-          className="grid items-center gap-3 rounded-md px-1 py-1 hover:bg-surface-2 focus:bg-surface-2"
-          style={{ gridTemplateColumns: `${labelWidth}px minmax(0,1fr)` }}
-          {...hoverProps(tip, { value: row.display, label: row.label, extra: row.extra })}
-        >
-          <span className="truncate text-xs text-ink" title={row.label}>
-            {row.label}
-          </span>
-          <div className="flex items-center gap-2 border-l border-axis">
-            <div
-              className="h-3.5 rounded-r-[4px]"
-              style={{ width: `${(row.value / top) * 82}%`, minWidth: row.value > 0 ? 2 : 0, background: color }}
-            />
-            <span className="text-xs text-ink tabular">{row.display}</span>
+      {rows.map((row) => {
+        const strong = highlight === undefined || highlight === row.key;
+        return (
+          <div
+            key={row.key}
+            className="grid items-center gap-3 rounded-md px-1 py-1 hover:bg-subtle focus:bg-subtle"
+            style={{ gridTemplateColumns: `${labelWidth}px minmax(0,1fr)` }}
+            {...hoverProps(tip, { value: row.display, label: row.label, extra: row.extra })}
+          >
+            <span className={`truncate text-meta ${strong && highlight ? "font-semibold text-ink" : "text-ink"}`} title={row.label}>
+              {row.label}
+            </span>
+            <div className="flex items-center gap-2 border-l border-axis">
+              <div
+                className="h-3.5 rounded-r-[4px]"
+                style={{
+                  width: `${(row.value / top) * 82}%`,
+                  minWidth: row.value > 0 ? 2 : 0,
+                  background: highlight === undefined ? "var(--mark)" : strong ? "var(--mark-strong)" : "var(--mark-muted)",
+                }}
+              />
+              <span className="text-meta text-ink">{row.display}</span>
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -225,19 +261,74 @@ export function niceTicks(max: number, intervals = 5): { top: number; ticks: num
 }
 
 /** Axis labels under a plot: the outer two align to the plot edges so they never overflow or wrap. */
-export function TickLabels({ ticks, top, format }: { ticks: number[]; top: number; format: (value: number) => string }) {
+export function TickLabels({
+  ticks,
+  top = 1,
+  at,
+  format,
+}: {
+  ticks: number[];
+  top?: number;
+  /** Position of a value from 0 to 1 along the axis; linear (value / top) when omitted. */
+  at?: (value: number) => number;
+  format: (value: number) => string;
+}) {
+  const position = at ?? ((value: number) => value / top);
+  // A phone leaves a narrow plot: only the end labels stay, plus a tick near the centre when one sits there (a log axis
+  // may have none), so no two labels collide. Gridlines keep every tick.
+  const nearest = ticks.reduce(
+    (best, value, index) => (Math.abs(position(value) - 0.5) < best.gap ? { index, gap: Math.abs(position(value) - 0.5) } : best),
+    { index: -1, gap: Infinity },
+  );
+  const middle = nearest.gap <= 0.12 ? nearest.index : -1;
   return (
     <>
       {ticks.map((value, index) => (
         <span
           key={value}
-          className={`absolute whitespace-nowrap ${index === 0 ? "" : index === ticks.length - 1 ? "-translate-x-full" : "-translate-x-1/2"}`}
-          style={{ left: `${(value / top) * 100}%` }}
+          className={`absolute whitespace-nowrap ${index === 0 || index === middle || index === ticks.length - 1 ? "" : "max-sm:hidden"} ${
+            index === 0 ? "" : index === ticks.length - 1 ? "-translate-x-full" : "-translate-x-1/2"
+          }`}
+          style={{ left: `${position(value) * 100}%` }}
         >
           {format(value)}
         </span>
       ))}
     </>
+  );
+}
+
+/**
+ * The x axis of a range plot. Linear from 0 by default; "log" spans whole decades (1, 10, 100, 1000), for values that
+ * differ by orders of magnitude, where a linear axis would stack the small ones on top of each other.
+ */
+function rangeAxis(rows: RangeRow[], scale: "linear" | "log"): { ticks: number[]; at: (value: number) => number } {
+  if (scale === "log") {
+    const positives = rows.flatMap((r) => [r.low, r.high]).filter((v) => v > 0);
+    const low = Math.floor(Math.log10(Math.min(...positives, 1)));
+    let high = Math.ceil(Math.log10(Math.max(...positives, 10)));
+    if (high <= low) high = low + 1;
+    const ticks = Array.from({ length: high - low + 1 }, (_, i) => 10 ** (low + i));
+    return { ticks, at: (value) => (Math.log10(Math.max(value, 10 ** low)) - low) / (high - low) };
+  }
+  const { top, ticks } = niceTicks(Math.max(...rows.map((r) => r.high), 0), 4);
+  return { ticks, at: (value) => value / top };
+}
+
+/** A 10px marker with a 2px surface ring: filled for the upper value, hollow for the lower, so shape carries it too. */
+function Marker({ left, color, hollow }: { left: string; color: string; hollow?: boolean }) {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 14 14"
+      aria-hidden="true"
+      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2"
+      style={{ left }}
+    >
+      <circle cx="7" cy="7" r="6.5" fill="var(--page)" />
+      <circle cx="7" cy="7" r="4" fill={hollow ? "var(--page)" : color} stroke={color} strokeWidth="2" />
+    </svg>
   );
 }
 
@@ -255,6 +346,7 @@ export function RangeDots({
   format,
   tickFormat = format,
   labelWidth = 128,
+  scale = "linear",
 }: {
   rows: RangeRow[];
   lowLabel: string;
@@ -262,43 +354,49 @@ export function RangeDots({
   format: (value: number) => string;
   tickFormat?: (value: number) => string;
   labelWidth?: number;
+  scale?: "linear" | "log";
 }) {
   const tip = useTip();
-  const { top, ticks } = niceTicks(Math.max(...rows.map((r) => r.high), 0), 4);
-  const x = (value: number) => `${(value / top) * 100}%`;
+  const { ticks, at } = rangeAxis(rows, scale);
+  const x = (value: number) => `${at(value) * 100}%`;
+  // The label column gives way on a narrow screen (at most 38% of the chart), so the plot keeps room for its marks.
+  const frame = { "--range-label": `min(${labelWidth}px, 38%)` } as CSSProperties;
   return (
-    <div>
-      <div className="relative" style={{ marginLeft: labelWidth + 12, marginRight: 64 }}>
+    <div style={frame}>
+      <div className="relative" style={{ marginLeft: "calc(var(--range-label) + 12px)", marginRight: 76 }}>
         {ticks.map((t) => (
           <div key={t} className="absolute top-0 bottom-0 border-l border-grid" style={{ left: x(t), height: rows.length * 32 }} />
         ))}
       </div>
-      <div className="space-y-0">
+      <div>
         {rows.map((row) => (
           <div
             key={row.key}
-            className="relative grid h-8 items-center gap-3 rounded-md hover:bg-surface-2 focus:bg-surface-2"
-            style={{ gridTemplateColumns: `${labelWidth}px minmax(0,1fr) 52px` }}
-            {...hoverProps(tip, { value: `${format(row.low)} → ${format(row.high)}`, label: row.label, extra: [`${lowLabel} ${format(row.low)}`, `${highLabel} ${format(row.high)}`] })}
+            className="relative grid h-8 items-center gap-3 rounded-md hover:bg-subtle focus:bg-subtle"
+            style={{ gridTemplateColumns: "var(--range-label) minmax(0,1fr) 64px" }}
+            {...hoverProps(tip, {
+              value: `${format(row.low)} to ${format(row.high)}`,
+              label: row.label,
+              extra: [`${lowLabel} ${format(row.low)}`, `${highLabel} ${format(row.high)}`],
+            })}
           >
-            <span className="truncate pl-1 text-xs text-ink">{row.label}</span>
+            <span className="truncate pl-1 text-meta text-ink" title={row.label}>
+              {row.label}
+            </span>
             <div className="relative h-full">
-              <div className="absolute top-1/2 h-[2px] -translate-y-1/2 bg-axis" style={{ left: x(row.low), width: `calc(${x(row.high)} - ${x(row.low)})` }} />
-              <span
-                className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full"
-                style={{ left: x(row.low), background: "var(--p50)", boxShadow: "0 0 0 2px var(--surface)" }}
+              <div
+                className="absolute top-1/2 h-[2px] -translate-y-1/2 bg-axis"
+                style={{ left: x(row.low), width: `calc(${x(row.high)} - ${x(row.low)})` }}
               />
-              <span
-                className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full"
-                style={{ left: x(row.high), background: "var(--p95)", boxShadow: "0 0 0 2px var(--surface)" }}
-              />
+              <Marker left={x(row.low)} color="var(--p50)" hollow />
+              <Marker left={x(row.high)} color="var(--p95)" />
             </div>
-            <span className="text-right text-xs text-ink tabular">{format(row.high)}</span>
+            <span className="pr-1 text-right text-meta text-ink">{format(row.high)}</span>
           </div>
         ))}
       </div>
-      <div className="relative mt-1 h-4 text-[10px] text-ink-2 tabular" style={{ marginLeft: labelWidth + 12, marginRight: 64 }}>
-        <TickLabels ticks={ticks} top={top} format={tickFormat} />
+      <div className="relative mt-1 h-4 text-xs text-ink-2" style={{ marginLeft: "calc(var(--range-label) + 12px)", marginRight: 76 }}>
+        <TickLabels ticks={ticks} at={at} format={tickFormat} />
       </div>
     </div>
   );
@@ -328,29 +426,38 @@ export function MeterList({
   return (
     <div className="relative">
       {gate && (
-        <div className="pointer-events-none absolute inset-y-0" style={{ left: labelWidth + 12, right: 56 }}>
+        // Spans exactly the tracks: 4px row padding + the 48px value column + the 12px gap on the right.
+        <div className="pointer-events-none absolute inset-y-0" style={{ left: labelWidth + 12, right: 64 }}>
           <div
-            className="absolute -top-1 bottom-0 border-l-[1.5px] border-dashed border-ink-2"
+            className="absolute top-5 bottom-0 border-l-[1.5px] border-dashed border-ink-2"
             style={{ left: `${(gate.value / max) * 100}%` }}
           />
-          <span className="absolute -top-5 -translate-x-1/2 text-[10px] text-ink-2 whitespace-nowrap" style={{ left: `${(gate.value / max) * 100}%` }}>
+          <span
+            className="absolute top-0 -translate-x-1/2 whitespace-nowrap text-xs leading-4 text-ink-2"
+            style={{ left: `${(gate.value / max) * 100}%` }}
+          >
             {gate.label}
           </span>
         </div>
       )}
-      <div className={`space-y-1 ${gate ? "pt-4" : ""}`}>
+      <div className={`space-y-1 ${gate ? "pt-6" : ""}`}>
         {rows.map((row) => (
           <div
             key={row.key}
-            className="grid items-center gap-3 rounded-md px-1 py-1.5 hover:bg-surface-2 focus:bg-surface-2"
+            className="grid items-center gap-3 rounded-md px-1 py-1.5 hover:bg-subtle focus:bg-subtle"
             style={{ gridTemplateColumns: `${labelWidth - 4}px minmax(0,1fr) 48px` }}
             {...hoverProps(tip, { value: row.display, label: row.label, extra: row.extra })}
           >
-            <span className="truncate text-xs text-ink">{row.label}</span>
-            <div className="h-2.5 overflow-hidden rounded-full" style={{ background: "var(--meter-track)" }}>
-              <div className="h-full rounded-full" style={{ width: `${Math.max(0, Math.min(1, row.value / max)) * 100}%`, background: "var(--accent)" }} />
+            <span className="truncate text-meta text-ink" title={row.label}>
+              {row.label}
+            </span>
+            <div className="h-2 overflow-hidden rounded-full" style={{ background: "var(--meter-track)" }}>
+              <div
+                className="h-full rounded-full"
+                style={{ width: `${Math.max(0, Math.min(1, row.value / max)) * 100}%`, background: "var(--mark-strong)" }}
+              />
             </div>
-            <span className="text-right text-xs text-ink tabular">{row.display}</span>
+            <span className="text-right text-meta text-ink">{row.display}</span>
           </div>
         ))}
       </div>
@@ -358,7 +465,7 @@ export function MeterList({
   );
 }
 
-// ---- 100% stacked bars (a whole per row, split into a few parts) ----------------------------------------------
+// ---- 100% stacked bars (a whole per row, split into a few ordered parts) ---------------------------------------
 export interface StackSeries {
   key: string;
   label: string;
@@ -381,22 +488,31 @@ export function StackedBars({ rows, series, labelWidth = 128 }: { rows: StackRow
         const present = series.filter((s) => (row.parts[s.key] ?? 0) > 0);
         return (
           <div key={row.key} className="grid items-center gap-3 px-1 py-1" style={{ gridTemplateColumns: `${labelWidth}px minmax(0,1fr) 72px` }}>
-            <span className="truncate text-xs text-ink">{row.label}</span>
-            <div className="flex h-3.5 gap-[2px] border-l border-axis">
+            <span className="truncate text-meta text-ink" title={row.label}>
+              {row.label}
+            </span>
+            {/* Each segment is a 24px hover and focus target around its 14px mark; the baseline stays at mark height. */}
+            <div className="relative flex h-6 gap-[2px] pl-px">
+              <span aria-hidden="true" className="absolute left-0 top-[5px] h-3.5 border-l border-axis" />
               {present.map((s, index) => {
                 const value = row.parts[s.key] ?? 0;
                 const share = value / sum;
                 return (
                   <div
                     key={s.key}
-                    className={`h-full outline-offset-1 hover:brightness-110 ${index === present.length - 1 ? "rounded-r-[4px]" : ""}`}
-                    style={{ width: `${share * 100}%`, background: s.color }}
-                    {...hoverProps(tip, { value: `${value} (${(share * 100).toFixed(1)}%)`, label: `${row.label} · ${s.label}` })}
-                  />
+                    className="group/segment flex h-full items-center rounded-sm"
+                    style={{ width: `${share * 100}%` }}
+                    {...hoverProps(tip, { value: `${value} (${(share * 100).toFixed(1)}%)`, label: `${row.label}, ${s.label}` })}
+                  >
+                    <div
+                      className={`h-3.5 w-full group-hover/segment:opacity-80 ${index === present.length - 1 ? "rounded-r-[4px]" : ""}`}
+                      style={{ background: s.color }}
+                    />
+                  </div>
                 );
               })}
             </div>
-            <span className="text-right text-xs text-ink tabular">{row.total}</span>
+            <span className="text-right text-meta text-ink">{row.total}</span>
           </div>
         );
       })}
@@ -404,7 +520,7 @@ export function StackedBars({ rows, series, labelWidth = 128 }: { rows: StackRow
   );
 }
 
-// ---- heatmap / confusion matrix (sequential blue, one hue light -> dark) ------------------------------------
+// ---- heatmap / confusion matrix (sequential gray, light -> dark) ---------------------------------------------
 export function Heatmap({
   rowLabels,
   colLabels,
@@ -413,6 +529,7 @@ export function Heatmap({
   colTitle,
   format = (v: number) => String(v),
   max,
+  rowLabelWidth = 88,
 }: {
   rowLabels: string[];
   colLabels: string[];
@@ -422,33 +539,35 @@ export function Heatmap({
   colTitle: string;
   format?: (value: number) => string;
   max?: number;
+  rowLabelWidth?: number;
 }) {
   const tip = useTip();
   const top = max ?? Math.max(0, ...values.flat().filter((v): v is number => v !== null));
-  const step = (v: number) => (top <= 0 ? 100 : 100 + Math.round((Math.max(0, v) / top) * 6) * 100);
+  // Six steps, 100 to 600: the darkest ramp step (700) would turn a row of 100% cells into a black wall.
+  const step = (v: number) => (top <= 0 ? 100 : 100 + Math.round((Math.max(0, v) / top) * 5) * 100);
   return (
-    <div className="overflow-x-auto">
-      <div className="mb-1 text-[11px] text-ink-2" style={{ marginLeft: 92 }}>
-        {colTitle} →
+    <div className="relative overflow-x-auto">
+      <div className="mb-1 text-xs text-ink-2" style={{ marginLeft: rowLabelWidth + 4 }}>
+        {colTitle} &rarr;
       </div>
-      <div className="inline-grid gap-[2px]" style={{ gridTemplateColumns: `88px repeat(${colLabels.length}, minmax(44px, 1fr))` }}>
-        <div className="flex items-end pb-1 text-[11px] text-ink-2">{rowTitle} ↓</div>
+      <div className="inline-grid gap-[2px]" style={{ gridTemplateColumns: `${rowLabelWidth}px repeat(${colLabels.length}, minmax(44px, 1fr))` }}>
+        <div className="flex items-end pb-1 text-xs text-ink-2">{rowTitle} &darr;</div>
         {colLabels.map((label) => (
-          <div key={label} className="px-1 pb-1 text-center text-[11px] text-ink-2">
+          <div key={label} className="px-1 pb-1 text-center text-xs text-ink-2">
             {label}
           </div>
         ))}
         {rowLabels.map((rowLabel, r) => (
           <div key={rowLabel} className="contents">
-            <div className="flex items-center pr-2 text-[11px] text-ink-2">{rowLabel}</div>
+            <div className="flex items-center pr-2 text-xs text-ink-2">{rowLabel}</div>
             {colLabels.map((colLabel, c) => {
               const value = values[r]?.[c] ?? null;
               if (value === null) {
                 return (
                   <div
                     key={colLabel}
-                    className="flex h-10 items-center justify-center rounded-[4px] border border-dashed border-axis text-[11px] text-ink-2 hover:outline hover:outline-2 hover:outline-accent focus:outline focus:outline-2 focus:outline-accent"
-                    {...hoverProps(tip, { value: "not run", label: `${rowTitle} ${rowLabel} · ${colTitle} ${colLabel}` })}
+                    className="flex h-10 items-center justify-center rounded-[4px] border border-dashed border-line-strong text-xs text-ink-2 hover:outline-2 hover:outline-ink focus:outline-2 focus:outline-ink"
+                    {...hoverProps(tip, { value: "not run", label: `${rowTitle} ${rowLabel}, ${colTitle} ${colLabel}` })}
                   >
                     not run
                   </div>
@@ -458,9 +577,9 @@ export function Heatmap({
               return (
                 <div
                   key={colLabel}
-                  className="flex h-10 items-center justify-center rounded-[4px] text-xs font-medium tabular hover:outline hover:outline-2 hover:outline-accent focus:outline focus:outline-2 focus:outline-accent"
-                  style={{ background: `var(--seq-${s})`, color: s <= 400 ? "var(--seq-ink-low)" : "var(--seq-ink-high)" }}
-                  {...hoverProps(tip, { value: format(value), label: `${rowTitle} ${rowLabel} · ${colTitle} ${colLabel}` })}
+                  className="flex h-10 items-center justify-center rounded-[4px] text-xs font-semibold hover:outline-2 hover:outline-ink focus:outline-2 focus:outline-ink"
+                  style={{ background: `var(--seq-${s})`, color: `var(--seq-label-${s})` }}
+                  {...hoverProps(tip, { value: format(value), label: `${rowTitle} ${rowLabel}, ${colTitle} ${colLabel}` })}
                 >
                   {format(value)}
                 </div>
@@ -469,35 +588,6 @@ export function Heatmap({
           </div>
         ))}
       </div>
-    </div>
-  );
-}
-
-// ---- figures ----------------------------------------------------------------------------------------------------
-export function StatTile({
-  label,
-  value,
-  delta,
-  note,
-}: {
-  label: string;
-  value: string;
-  delta?: { text: string; good: boolean; direction: "up" | "down" | "flat" };
-  note?: string;
-}) {
-  return (
-    <div className="rounded-xl border border-line bg-surface p-4">
-      <p className="text-xs text-ink-2">{label}</p>
-      <p className="mt-1 text-2xl font-semibold text-ink">{value}</p>
-      {delta && (
-        <p className={`mt-1 flex items-center gap-1 text-xs ${delta.good ? "text-good-ink" : "text-ink"}`}>
-          <span className={delta.good ? "text-good" : delta.direction === "flat" ? "text-ink-2" : "text-critical"}>
-            {delta.direction === "flat" ? "=" : delta.direction === "up" ? "▲" : "▼"}
-          </span>
-          {delta.text}
-        </p>
-      )}
-      {note && <p className="mt-1 text-[11px] text-ink-2">{note}</p>}
     </div>
   );
 }

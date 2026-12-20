@@ -21,6 +21,17 @@ export function ms(value: number): string {
   return `${(value / 1000).toFixed(value < 10_000 ? 2 : 1)} s`;
 }
 
+/** Millisecond-scale timings (retrieval): one decimal under 100 ms, so 3.8 ms and 4.1 ms stay apart. */
+export function msFine(value: number): string {
+  if (value < 100) return `${value.toFixed(1)} ms`;
+  return ms(value);
+}
+
+/** Exact test p-values: four decimals, floored at the precision shown. */
+export function pValue(value: number): string {
+  return value < 0.0001 ? "< 0.0001" : value.toFixed(4);
+}
+
 /** Axis ticks are round numbers: "0", "500 ms", "2.5 s", "15 s". */
 export function msTick(value: number): string {
   if (value === 0) return "0";
@@ -59,7 +70,7 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
 }
 
 // Identifiers such as "hr_director" or "knowledge_qa" read better with their acronyms in capitals.
-const ACRONYMS = new Set(["ap", "api", "erp", "hitl", "hr", "it", "itsm", "llm", "pii", "po", "qa", "rbac", "sla", "sre", "vp"]);
+const ACRONYMS = new Set(["ap", "api", "ehr", "erp", "hitl", "hr", "id", "it", "itsm", "llm", "phi", "pii", "po", "qa", "rbac", "sla", "sre", "vp"]);
 
 /** "hr_director" -> "HR director": for use inside a sentence. */
 export function phrase(value: string): string {
