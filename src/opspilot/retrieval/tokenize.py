@@ -53,12 +53,16 @@ def stem(token: str) -> str:
     return token
 
 
+def identifier_parts(token: str) -> list[str]:
+    """The alphanumeric parts of a compound token (`vinv-3307` -> vinv, 3307); empty for a plain word."""
+    return [part for part in _SPLIT.split(token) if part] if _SPLIT.search(token) else []
+
+
 def _expand(token: str) -> Iterator[str]:
     yield token
-    if _SPLIT.search(token):
-        for part in _SPLIT.split(token):
-            if len(part) >= 2:
-                yield part
+    for part in identifier_parts(token):
+        if len(part) >= 2:
+            yield part
 
 
 def tokenize(text: str, *, keep_stopwords: bool = False) -> list[str]:

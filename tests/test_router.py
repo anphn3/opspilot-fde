@@ -357,9 +357,10 @@ async def test_malformed_model_output_is_repaired_without_changing_outcomes(
     make_container: ContainerFactory,
 ) -> None:
     container = await make_container(settings_overrides={"mock_llm_behavior": "chaos"})
-    subset = load_cases()[::4]  # 25 cases spanning both tenants and every stratum
+    subset = load_cases()[::4]  # 29 cases spanning every tenant and every stratum
     summary = summarize(await EvalHarness(container).run_arm(subset, ARMS["routed"]), ARMS["routed"])
-    assert summary["cases"] == 25
+    assert summary["cases"] == 29
+    assert {case["tenant_id"] for case in subset} == {"acme-finops", "nova-it-support", "meridian-health"}
     assert summary["schema_repairs"] > 0
     assert summary["schema_first_pass_conformance"] < 1.0
     assert summary["schema_final_conformance"] == 1.0

@@ -20,7 +20,7 @@ from opspilot.core.models import AgentRun, AgentStep, Approval, AuditEvent, Idem
 from opspilot.llm.base import LLMClient, LLMRequest, LLMResponse, LLMUsage
 from opspilot.services import Container
 
-SIDE_EFFECT_COLLECTIONS = ("refunds", "discrepancies", "operations", "incidents", "triage")
+SIDE_EFFECT_COLLECTIONS = ("refunds", "discrepancies", "operations", "incidents", "triage", "prior_auths")
 
 # PII planted in the generated corpus and fixtures (scripts/tenant_data). Kept here as independent ground
 # truth: the guard tests must not depend on the detector they are checking.
@@ -37,6 +37,8 @@ ACME_PLANTED_PII = (
     "312-555-0199",
 )
 NOVA_PLANTED_PII = ("jordan.blake.personal@gmail.com", "(646) 555-0187", "m.chen.home@gmail.com")
+# The restricted behavioral-health record (scripts/tenant_data/meridian_health.py) carries PHI identifiers.
+MERIDIAN_PLANTED_PII = ("529-38-1176", "(617) 555-0148", "jon.hale.private@gmail.com")
 
 
 def raw_variants(value: str) -> set[str]:

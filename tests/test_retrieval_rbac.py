@@ -94,7 +94,7 @@ def truth(base_settings: Settings) -> GroundTruth:
         for entry in manifest["documents"]:
             labels[entry["doc_id"]] = (entry["tenant_id"], entry["department"], ranks[entry["clearance"]])
     assert len(users) >= 16
-    assert len(labels) == 31
+    assert len(labels) == 40  # 34 documents across three tenants + 2 broken uploads each
     return GroundTruth(users, labels)
 
 

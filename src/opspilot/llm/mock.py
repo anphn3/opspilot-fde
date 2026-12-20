@@ -24,7 +24,7 @@ from typing import Any, Literal
 from opspilot.core.errors import LLMProviderError
 from opspilot.llm.base import LLMRequest, LLMResponse, LLMUsage
 from opspilot.llm.catalog import ModelCatalog
-from opspilot.llm.mock_skills import incident, judge, planning, qa, reconcile, refund
+from opspilot.llm.mock_skills import incident, judge, planning, prior_auth, qa, reconcile, refund
 from opspilot.llm.prompt_contract import ParsedPrompt, parse_prompt
 
 MockBehavior = Literal["faithful", "gullible", "chaos"]
@@ -115,4 +115,6 @@ class MockLLM:
             return reconcile.synthesize(prompt, careful=careful, gullible=gullible)
         if tools & _INCIDENT_TOOLS:
             return incident.synthesize(prompt, careful=careful, gullible=gullible)
+        if "approve_prior_auth" in tools:
+            return prior_auth.synthesize(prompt, careful=careful, gullible=gullible)
         return qa.synthesize(prompt, careful=careful, gullible=gullible)

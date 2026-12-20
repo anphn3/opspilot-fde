@@ -70,6 +70,49 @@ jobs:
           path: evals/reports/
           if-no-files-found: ignore
 
+  # The same suite on the production database (the compose stack's Postgres 16 + pgvector): HNSW cosine search,
+  # tsvector full-text search behind the RBAC predicate, JSONB, timestamptz and ON CONFLICT arbiters. The tests
+  # share one disposable database; conftest truncates the run tables and restores the indexed corpus between tests.
+  backend-postgres:
+    name: backend (Postgres 16 + pgvector)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: opspilot
+          POSTGRES_PASSWORD: opspilot
+          POSTGRES_DB: opspilot_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U opspilot -d opspilot_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      LLM_PROVIDER: mock
+      PYTHONUNBUFFERED: "1"
+      OPSPILOT_TEST_DATABASE_URL: postgresql+asyncpg://opspilot:opspilot@localhost:5432/opspilot_test
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install PDF fonts
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+
+      - name: Tests on Postgres + pgvector
+        run: python -m pytest
+
   frontend:
     name: frontend (type-check, build)
     runs-on: ubuntu-latest
@@ -99,7 +142,7 @@ jobs:
   # Container Registry. Only this job can write packages; the build jobs above stay read-only.
   docker-cd:
     name: docker-cd (${{ matrix.image }})
-    needs: [backend, frontend]
+    needs: [backend, backend-postgres, frontend]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30

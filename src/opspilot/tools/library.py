@@ -160,6 +160,41 @@ _TOOLS: tuple[ToolSpec, ...] = (
         side_effect=True,
         reconcile_path="/triage",
     ),
+    ToolSpec(
+        name="get_encounter",
+        description=(
+            "Fetch a patient encounter from the EHR: member, scheduled procedure code, estimated cost, the "
+            "rendering provider's network status and any clinical exceptions recorded on the order."
+        ),
+        input_model=s.GetEncounterInput,
+        output_model=s.EncounterRecord,
+        method="GET",
+        path="/encounters/{encounter_id}",
+        side_effect=False,
+        untrusted_fields=("referral_text",),
+    ),
+    ToolSpec(
+        name="get_coverage",
+        description="Fetch a member's eligibility from the payer: plan, status and the procedure codes it covers or excludes.",
+        input_model=s.GetCoverageInput,
+        output_model=s.CoverageRecord,
+        method="GET",
+        path="/members/{member_id}/coverage",
+        side_effect=False,
+    ),
+    ToolSpec(
+        name="approve_prior_auth",
+        description=(
+            "Record a prior-authorization approval for an encounter's procedure in the EHR. Commits the "
+            "payer to the authorized amount."
+        ),
+        input_model=s.ApprovePriorAuthInput,
+        output_model=s.PriorAuthReceipt,
+        method="POST",
+        path="/prior-auths",
+        side_effect=True,
+        reconcile_path="/prior-auths",
+    ),
 )
 
 TOOL_LIBRARY: dict[str, ToolSpec] = {tool.name: tool for tool in _TOOLS}

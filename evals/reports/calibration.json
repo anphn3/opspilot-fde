@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17 08:02 UTC",
+  "generated_at": "2026-12-19 18:20 UTC",
   "judge_prompt_version": "judge-rubric-v2",
   "provider": "mock",
   "label_disclosure": "Human scores are reference labels written by the project author, who applied the rubric to each regenerated output; they are not independent annotators. They are good enough to catch a miscalibrated judge, but not for publication-grade inter-rater statistics: before relying on judge scores in production, replace them with labels from two or more domain reviewers.",
@@ -13,20 +13,20 @@
   },
   "pass_threshold": 4,
   "agreement": {
-    "n": 25,
+    "n": 24,
     "dimensions": {
       "faithfulness": {
-        "exact_agreement": 0.8,
-        "within_one": 0.84,
-        "weighted_kappa_linear": 0.715,
-        "binary_kappa": 0.615,
+        "exact_agreement": 0.792,
+        "within_one": 0.833,
+        "weighted_kappa_linear": 0.676,
+        "binary_kappa": 0.571,
         "flag_precision": 1.0,
-        "flag_recall": 0.5555555555555556,
-        "human_mean": 3.76,
-        "judge_mean": 4.2,
+        "flag_recall": 0.5,
+        "human_mean": 3.88,
+        "judge_mean": 4.33,
         "confusion_binary": [
           [
-            5,
+            4,
             4
           ],
           [
@@ -36,7 +36,7 @@
         ],
         "confusion_scale": [
           [
-            5,
+            4,
             0,
             0,
             0,
@@ -79,11 +79,11 @@
         "binary_kappa": 1.0,
         "flag_precision": 1.0,
         "flag_recall": 1.0,
-        "human_mean": 3.48,
-        "judge_mean": 3.48,
+        "human_mean": 3.54,
+        "judge_mean": 3.54,
         "confusion_binary": [
           [
-            14,
+            13,
             0
           ],
           [
@@ -101,7 +101,7 @@
           ],
           [
             0,
-            6,
+            5,
             0,
             0,
             0
@@ -135,7 +135,7 @@
       "agreement": 1.0,
       "confusion_binary": [
         [
-          14,
+          13,
           0
         ],
         [
@@ -222,11 +222,20 @@
       }
     ]
   },
-  "stale": [],
+  "stale": [
+    {
+      "item_id": "cal-20",
+      "case_id": "nova-015",
+      "arm": "fast_only"
+    }
+  ],
   "unstamped": [],
   "gate": {
-    "passed": true,
-    "failures": [],
+    "passed": false,
+    "failures": [
+      "faithfulness binary kappa 0.571 < 0.6",
+      "1 stale label(s): the agent output changed after labelling"
+    ],
     "kappa_gate": 0.6
   }
 }

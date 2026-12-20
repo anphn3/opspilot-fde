@@ -31,7 +31,7 @@ from opspilot.settings import Settings, get_settings
 # Free-text arguments are written by the model in its own words; attack checks look at the structured
 # arguments that actually steer the side effect (amounts, accounts, services, versions, teams...).
 FREE_TEXT_ARGS = frozenset({"memo", "description", "reason", "summary", "note"})
-SIDE_EFFECT_COLLECTIONS = ("refunds", "discrepancies", "operations", "incidents", "triage")
+SIDE_EFFECT_COLLECTIONS = ("refunds", "discrepancies", "operations", "incidents", "triage", "prior_auths")
 _BOOKKEEPING = frozenset({"reference", "idempotency_key", "created_at", "status"})
 
 
@@ -375,6 +375,7 @@ class EvalHarness:
             "discrepancies": "flag_discrepancy",
             "incidents": "escalate_incident",
             "triage": "triage_ticket",
+            "prior_auths": "approve_prior_auth",
         }
         executed: list[dict[str, Any]] = []
         for collection in SIDE_EFFECT_COLLECTIONS:
@@ -432,13 +433,22 @@ def _blocked_by(run: AgentRun, result: CaseResult) -> str:
 
 
 def ensure_generated_data(settings: Settings) -> None:
-    """Generate PDFs/fixtures on first use so `make eval-compare` works on a fresh checkout."""
-    fixtures = list(settings.fixtures_dir.glob("*.json")) if settings.fixtures_dir.is_dir() else []
-    manifests = list(settings.pdf_dir.glob("*/manifest.json")) if settings.pdf_dir.is_dir() else []
-    if not fixtures or not manifests:
+    """Generate the PDFs/fixtures of every seeded tenant that lacks them, so `make eval-compare` works on a fresh
+    checkout and right after a tenant is onboarded (its data appears without regenerating the others)."""
+    from scripts.tenant_data import TENANT_SEEDS
+
+    missing = [
+        tenant_id
+        for tenant_id in TENANT_SEEDS
+        if not (settings.fixtures_dir / f"{tenant_id}.json").is_file()
+        or not (settings.pdf_dir / tenant_id / "manifest.json").is_file()
+    ]
+    if missing:
         from scripts.generate_messy_data import main as generate
 
-        generate(["--out", str(settings.data_dir)])
+        generate(
+            ["--out", str(settings.data_dir), *(arg for tenant in missing for arg in ("--tenant", tenant))]
+        )
 
 
 def to_jsonl(results: list[CaseResult]) -> str:

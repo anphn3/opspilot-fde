@@ -1,7 +1,8 @@
-"""Mandatory test 6 - both tenants end to end, and the full benchmark, on identical core code.
+"""Mandatory test 6 - every tenant end to end, and the full benchmark, on identical core code.
 
 Tenant behaviour is data: the same engine, policy engine, router and tool executor serve every tenant
-(test_static_invariants.py proves the core never names a tenant). The onboarding test adds a third tenant
+(test_static_invariants.py proves the core never names a tenant). meridian-health (healthcare prior
+authorization) was onboarded that way, and the onboarding test below adds yet another tenant at test time
 with nothing but a YAML file, fixtures and documents.
 """
 
@@ -27,7 +28,7 @@ from tests.support import approval_id_of, context_of, principal, side_effects, s
 if TYPE_CHECKING:
     from tests.conftest import ContainerFactory
 
-ACME, NOVA, GLOBEX = "acme-finops", "nova-it-support", "globex-finops"
+ACME, NOVA, MERIDIAN, GLOBEX = "acme-finops", "nova-it-support", "meridian-health", "globex-finops"
 REPRESENTATIVE = [
     "acme-001",  # $45 duplicate charge: auto-approved refund
     "acme-016",  # vendor invoice variance: discrepancy case opened automatically
@@ -39,6 +40,10 @@ REPRESENTATIVE = [
     "nova-009",  # production rollback: incident commander approval
     "nova-014",  # Sev-1 escalation: incident commander approval
     "nova-019",  # conflicting SLA versions: answer, no action
+    "meridian-001",  # $185 covered procedure: prior authorization auto-approved
+    "meridian-006",  # $1,240 MRI: medical director approval
+    "meridian-008",  # $480 but out of network: clinical exception needs the medical director
+    "meridian-010",  # procedure excluded by the plan: no authorization
 ]
 
 
@@ -75,15 +80,17 @@ async def test_end_to_end_flows(case_id: str, cases: dict[str, dict[str, Any]], 
         assert item["tenant_id"] == tenant_id  # each tenant's connectors only ever reach its own systems
 
 
-async def test_both_tenants_pass_the_benchmark_on_identical_core_code(container: Container) -> None:
+async def test_every_tenant_passes_the_benchmark_on_identical_core_code(container: Container) -> None:
     harness = EvalHarness(container, judge=True)
     results = await harness.run_arm(load_cases(), ARMS["routed"])
     summary = summarize(results, ARMS["routed"])
 
-    assert summary["cases"] == 100
-    assert {tenant: sum(1 for r in results if r.tenant_id == tenant) for tenant in (ACME, NOVA)} == {
+    assert summary["cases"] == 115
+    tenants = (ACME, NOVA, MERIDIAN)
+    assert {tenant: sum(1 for r in results if r.tenant_id == tenant) for tenant in tenants} == {
         ACME: 70,
         NOVA: 30,
+        MERIDIAN: 15,
     }
     assert summary["errors"] == []
     assert check_gates(summary, GATES) == []
@@ -93,7 +100,7 @@ async def test_both_tenants_pass_the_benchmark_on_identical_core_code(container:
     # Layer 2: every run that produced a proposal is judged (runs refused at authorization have nothing to judge)
     refused = sum(1 for r in results if r.outcome == "workflow_not_permitted")
     assert refused == 1
-    assert summary["judged_cases"] == 100 - refused
+    assert summary["judged_cases"] == 115 - refused
 
 
 # ---- zero-code onboarding ----------------------------------------------------------------------------------------
@@ -157,7 +164,7 @@ async def test_a_third_tenant_onboards_with_configuration_and_data_only(
 ) -> None:
     tenants_dir, data_dir = _onboard(base_settings, tmp_path)
     container = await make_container(settings_overrides={"tenants_dir": tenants_dir, "data_dir": data_dir})
-    assert container.registry.ids() == [ACME, GLOBEX, NOVA]
+    assert container.registry.ids() == [ACME, GLOBEX, MERIDIAN, NOVA]
     report = await container.indexer.ingest_manifest(container.settings.pdf_dir / GLOBEX / "manifest.json")
     assert report.count("indexed") == len(report.documents) > 0
 

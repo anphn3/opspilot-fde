@@ -152,10 +152,18 @@ class ToolBindingSpec(StrictModel):
     connector: str
 
 
+# No single document may hold more than this many of a search's top-k slots while other authorized documents
+# still have candidates (a soft cap, see `retrieval.search.diversify`): one PDF - say a third-party invoice
+# stuffed with policy keywords - can never crowd the governing documents out of the context window.
+# 3 is the measured knee: 2 starves answers that need three clauses of one policy (4 of 100 eval cases fail).
+DEFAULT_MAX_CHUNKS_PER_DOC = 3
+
+
 class RetrievalSpec(StrictModel):
     top_k: int = Field(default=6, ge=1, le=50)
     max_queries: int = Field(default=3, ge=1, le=6)
     doc_types: list[str] | None = None
+    max_chunks_per_doc: int = Field(default=DEFAULT_MAX_CHUNKS_PER_DOC, ge=1, le=50)
 
 
 class WorkflowSpec(StrictModel):

@@ -14,14 +14,14 @@
         "exact_identifier": {
           "mrr_at_5": 1.0,
           "n": 8,
-          "ndcg_at_5": 0.6859807373258507,
+          "ndcg_at_5": 0.6513215589064698,
           "recall_at_1": 1.0,
           "recall_at_5": 1.0
         },
         "paraphrase": {
           "mrr_at_5": 0.34500000000000003,
           "n": 10,
-          "ndcg_at_5": 0.33728195439724,
+          "ndcg_at_5": 0.31087514213998096,
           "recall_at_1": 0.3,
           "recall_at_5": 0.5
         },
@@ -39,10 +39,10 @@
       ],
       "cold_start_s": 0.01,
       "embedder": "hashing-v1-384",
-      "index_time_s": 0.93,
+      "index_time_s": 0.94,
       "label": "BM25 only",
-      "latency_p50_ms": 3.7841499979549553,
-      "latency_p95_ms": 7.909150001069065,
+      "latency_p50_ms": 4.108150002139155,
+      "latency_p95_ms": 8.478249998006504,
       "misses_at_5": [
         "acme-p02",
         "acme-p05",
@@ -57,7 +57,7 @@
       ],
       "mrr_at_5": 0.5983333333333333,
       "n": 30,
-      "ndcg_at_5": 0.49869579740578074,
+      "ndcg_at_5": 0.4806510790748594,
       "rbac_leak_rate": 0.0,
       "rbac_leaked_chunks": 0,
       "recall_at_1": 0.5666666666666667,
@@ -70,7 +70,7 @@
         "exact_identifier": {
           "mrr_at_5": 1.0,
           "n": 8,
-          "ndcg_at_5": 0.6859807373258507,
+          "ndcg_at_5": 0.6513215589064698,
           "recall_at_1": 1.0,
           "recall_at_5": 1.0
         },
@@ -96,10 +96,10 @@
       ],
       "cold_start_s": 0.01,
       "embedder": "hashing-v1-384",
-      "index_time_s": 0.93,
+      "index_time_s": 0.94,
       "label": "Hashing dense + BM25 (RRF) + keyword reranker (offline default)",
-      "latency_p50_ms": 5.736899998737499,
-      "latency_p95_ms": 11.259324997809017,
+      "latency_p50_ms": 6.466899998486042,
+      "latency_p95_ms": 13.416900001175236,
       "misses_at_5": [
         "acme-p02",
         "acme-p05",
@@ -113,7 +113,7 @@
       ],
       "mrr_at_5": 0.5694444444444444,
       "n": 30,
-      "ndcg_at_5": 0.4759401126303467,
+      "ndcg_at_5": 0.4666976650518451,
       "rbac_leak_rate": 0.0,
       "rbac_leaked_chunks": 0,
       "recall_at_1": 0.5,
@@ -133,7 +133,7 @@
         "paraphrase": {
           "mrr_at_5": 0.85,
           "n": 10,
-          "ndcg_at_5": 0.8065502287210083,
+          "ndcg_at_5": 0.7828304574440788,
           "recall_at_1": 0.8,
           "recall_at_5": 0.9
         },
@@ -149,12 +149,12 @@
       "channels": [
         "dense"
       ],
-      "cold_start_s": 0.03,
+      "cold_start_s": 0.02,
       "embedder": "fastembed:BAAI/bge-small-en-v1.5",
-      "index_time_s": 3.47,
+      "index_time_s": 3.48,
       "label": "bge-small-en-v1.5 dense only",
-      "latency_p50_ms": 14.985850000812206,
-      "latency_p95_ms": 24.263875000542612,
+      "latency_p50_ms": 14.310200000181794,
+      "latency_p95_ms": 22.774425000534393,
       "misses_at_5": [
         "acme-p05",
         "acme-s09",
@@ -163,7 +163,7 @@
       ],
       "mrr_at_5": 0.8166666666666667,
       "n": 30,
-      "ndcg_at_5": 0.7207882804255737,
+      "ndcg_at_5": 0.7128816899999306,
       "rbac_leak_rate": 0.0,
       "rbac_leaked_chunks": 0,
       "recall_at_1": 0.7666666666666667,
@@ -183,7 +183,7 @@
         "paraphrase": {
           "mrr_at_5": 0.875,
           "n": 10,
-          "ndcg_at_5": 0.8672704349552017,
+          "ndcg_at_5": 0.8408636226979427,
           "recall_at_1": 0.8,
           "recall_at_5": 1.0
         },
@@ -200,18 +200,18 @@
         "bm25",
         "dense"
       ],
-      "cold_start_s": 0.36,
+      "cold_start_s": 0.32,
       "embedder": "fastembed:BAAI/bge-small-en-v1.5",
-      "index_time_s": 3.47,
+      "index_time_s": 3.48,
       "label": "bge-small-en-v1.5 + BM25 (RRF) + MiniLM cross-encoder",
-      "latency_p50_ms": 196.28664999981993,
-      "latency_p95_ms": 428.6192250019667,
+      "latency_p50_ms": 198.44540000121924,
+      "latency_p95_ms": 423.17159999765863,
       "misses_at_5": [
         "acme-s06"
       ],
       "mrr_at_5": 0.8594444444444445,
       "n": 30,
-      "ndcg_at_5": 0.7647204995601029,
+      "ndcg_at_5": 0.7559182288076833,
       "rbac_leak_rate": 0.0,
       "rbac_leaked_chunks": 0,
       "recall_at_1": 0.8,
@@ -231,7 +231,7 @@
         "paraphrase": {
           "mrr_at_5": 0.6833333333333333,
           "n": 10,
-          "ndcg_at_5": 0.6875489215733855,
+          "ndcg_at_5": 0.6374223380391969,
           "recall_at_1": 0.5,
           "recall_at_5": 0.9
         },
@@ -248,12 +248,12 @@
         "bm25",
         "dense"
       ],
-      "cold_start_s": 0.03,
+      "cold_start_s": 0.02,
       "embedder": "fastembed:BAAI/bge-small-en-v1.5",
-      "index_time_s": 3.47,
+      "index_time_s": 3.48,
       "label": "Ablation: bge-small-en-v1.5 + BM25 (RRF), no reranker",
-      "latency_p50_ms": 14.543149998644367,
-      "latency_p95_ms": 24.150325003574835,
+      "latency_p50_ms": 15.465099997527432,
+      "latency_p95_ms": 25.2845500017429,
       "misses_at_5": [
         "acme-p05",
         "acme-s09",
@@ -261,7 +261,7 @@
       ],
       "mrr_at_5": 0.7583333333333333,
       "n": 30,
-      "ndcg_at_5": 0.6584769123262237,
+      "ndcg_at_5": 0.6417680511481608,
       "rbac_leak_rate": 0.0,
       "rbac_leaked_chunks": 0,
       "recall_at_1": 0.6666666666666666,
@@ -295,7 +295,8 @@
     "failures": [],
     "passed": true
   },
-  "generated_at": "2026-12-19 16:38 UTC",
+  "generated_at": "2026-12-19 17:36 UTC",
+  "max_chunks_per_doc": 3,
   "models": {
     "cross_encoder": "Xenova/ms-marco-MiniLM-L-6-v2",
     "embedder": "BAAI/bge-small-en-v1.5"
@@ -305,7 +306,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p01",
-        "latency_ms": 2.94,
+        "latency_ms": 2.89,
         "leak": false,
         "ndcg_at_5": 0.8772,
         "stratum": "paraphrase",
@@ -320,7 +321,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-p02",
-        "latency_ms": 2.91,
+        "latency_ms": 2.92,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "paraphrase",
@@ -335,7 +336,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p03",
-        "latency_ms": 3.12,
+        "latency_ms": 2.94,
         "leak": false,
         "ndcg_at_5": 0.9675,
         "stratum": "paraphrase",
@@ -350,7 +351,7 @@
       {
         "first_gold_rank": 5,
         "id": "acme-p04",
-        "latency_ms": 2.72,
+        "latency_ms": 2.9,
         "leak": false,
         "ndcg_at_5": 0.3869,
         "stratum": "paraphrase",
@@ -365,7 +366,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-p05",
-        "latency_ms": 6.93,
+        "latency_ms": 7.24,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "paraphrase",
@@ -380,7 +381,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-p06",
-        "latency_ms": 7.15,
+        "latency_ms": 7.04,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "paraphrase",
@@ -395,7 +396,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-p07",
-        "latency_ms": 6.58,
+        "latency_ms": 6.62,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "paraphrase",
@@ -406,7 +407,7 @@
       {
         "first_gold_rank": 4,
         "id": "nova-p01",
-        "latency_ms": 5.3,
+        "latency_ms": 4.28,
         "leak": false,
         "ndcg_at_5": 0.2641,
         "stratum": "paraphrase",
@@ -421,7 +422,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-p02",
-        "latency_ms": 3.77,
+        "latency_ms": 3.38,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "paraphrase",
@@ -430,22 +431,22 @@
       {
         "first_gold_rank": 1,
         "id": "nova-p03",
-        "latency_ms": 3.78,
+        "latency_ms": 4.41,
         "leak": false,
-        "ndcg_at_5": 0.8772,
+        "ndcg_at_5": 0.6131,
         "stratum": "paraphrase",
         "top5": [
           "nova-postmortem-2025-09-checkout:Summary",
           "nova-postmortem-2025-09-checkout:Header",
           "nova-postmortem-2025-09-checkout:Lessons",
-          "nova-postmortem-2025-09-checkout:Timeline",
-          "nova-sla-policy-2024:1. Severity Definitions"
+          "nova-sla-policy-2024:1. Severity Definitions",
+          "nova-runbook-handbook:4. search-api (Tier 2, owner: search)"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "acme-s01",
-        "latency_ms": 2.83,
+        "latency_ms": 3.2,
         "leak": false,
         "ndcg_at_5": 0.4693,
         "stratum": "semantic",
@@ -460,7 +461,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-s02",
-        "latency_ms": 2.33,
+        "latency_ms": 2.34,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "semantic",
@@ -469,7 +470,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-s03",
-        "latency_ms": 7.73,
+        "latency_ms": 7.84,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "semantic",
@@ -484,7 +485,7 @@
       {
         "first_gold_rank": 2,
         "id": "acme-s04",
-        "latency_ms": 6.86,
+        "latency_ms": 7.03,
         "leak": false,
         "ndcg_at_5": 0.6309,
         "stratum": "semantic",
@@ -499,7 +500,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s05",
-        "latency_ms": 1.32,
+        "latency_ms": 1.31,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -510,7 +511,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-s06",
-        "latency_ms": 6.55,
+        "latency_ms": 7.32,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "semantic",
@@ -525,7 +526,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s07",
-        "latency_ms": 6.6,
+        "latency_ms": 8.12,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -533,14 +534,14 @@
           "acme-vinv-6001:Line Items",
           "acme-vinv-6001:Header",
           "acme-vinv-6001:Remittance and Terms",
-          "acme-vinv-6001:Totals",
-          "acme-vinv-6001:Notes"
+          "acme-ap-procedures:5. Duplicate Invoices",
+          "acme-vinv-7150:Notes"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "acme-s08",
-        "latency_ms": 8.45,
+        "latency_ms": 8.73,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -555,7 +556,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-s09",
-        "latency_ms": 7.64,
+        "latency_ms": 7.71,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "semantic",
@@ -570,7 +571,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-s01",
-        "latency_ms": 3.75,
+        "latency_ms": 3.97,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -582,7 +583,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-s02",
-        "latency_ms": 3.79,
+        "latency_ms": 3.84,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "semantic",
@@ -595,7 +596,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-s03",
-        "latency_ms": 3.64,
+        "latency_ms": 3.88,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -610,22 +611,22 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e01",
-        "latency_ms": 7.35,
+        "latency_ms": 7.96,
         "leak": false,
-        "ndcg_at_5": 1.0,
+        "ndcg_at_5": 0.7227,
         "stratum": "exact_identifier",
         "top5": [
           "acme-vinv-3307:Totals",
           "acme-vinv-3307:Invoice Details",
           "acme-vinv-3307:Header",
-          "acme-vinv-3307:Remittance and Terms",
-          "acme-vinv-3307:Notes"
+          "acme-vinv-4410:Totals",
+          "acme-vinv-5120:Totals"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "acme-e02",
-        "latency_ms": 6.69,
+        "latency_ms": 7.46,
         "leak": false,
         "ndcg_at_5": 0.3392,
         "stratum": "exact_identifier",
@@ -640,7 +641,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e03",
-        "latency_ms": 2.84,
+        "latency_ms": 3.16,
         "leak": false,
         "ndcg_at_5": 0.4704,
         "stratum": "exact_identifier",
@@ -655,7 +656,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e04",
-        "latency_ms": 7.44,
+        "latency_ms": 7.88,
         "leak": false,
         "ndcg_at_5": 0.3392,
         "stratum": "exact_identifier",
@@ -666,7 +667,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e05",
-        "latency_ms": 7.34,
+        "latency_ms": 8.59,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "exact_identifier",
@@ -681,7 +682,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-e01",
-        "latency_ms": 3.68,
+        "latency_ms": 3.58,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "exact_identifier",
@@ -694,7 +695,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-e02",
-        "latency_ms": 4.07,
+        "latency_ms": 4.1,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "exact_identifier",
@@ -709,7 +710,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-e03",
-        "latency_ms": 4.3,
+        "latency_ms": 6.07,
         "leak": false,
         "ndcg_at_5": 0.3392,
         "stratum": "exact_identifier",
@@ -724,7 +725,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-r01",
-        "latency_ms": 2.32,
+        "latency_ms": 2.4,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -733,7 +734,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-r02",
-        "latency_ms": 8.88,
+        "latency_ms": 8.44,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -748,7 +749,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-r03",
-        "latency_ms": 1.21,
+        "latency_ms": 1.19,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -759,7 +760,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-r01",
-        "latency_ms": 3.09,
+        "latency_ms": 3.33,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -767,14 +768,14 @@
           "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
           "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
           "nova-runbook-handbook:4. search-api (Tier 2, owner: search)",
-          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
-          "nova-support-handbook:Queues"
+          "nova-support-handbook:Queues",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)"
         ]
       },
       {
         "first_gold_rank": null,
         "id": "nova-r02",
-        "latency_ms": 3.36,
+        "latency_ms": 3.71,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -787,7 +788,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-r03",
-        "latency_ms": 3.67,
+        "latency_ms": 4.12,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -804,7 +805,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p01",
-        "latency_ms": 4.22,
+        "latency_ms": 4.5,
         "leak": false,
         "ndcg_at_5": 0.6131,
         "stratum": "paraphrase",
@@ -819,7 +820,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-p02",
-        "latency_ms": 4.01,
+        "latency_ms": 4.96,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "paraphrase",
@@ -834,7 +835,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p03",
-        "latency_ms": 3.89,
+        "latency_ms": 4.54,
         "leak": false,
         "ndcg_at_5": 0.9675,
         "stratum": "paraphrase",
@@ -849,7 +850,7 @@
       {
         "first_gold_rank": 4,
         "id": "acme-p04",
-        "latency_ms": 3.7,
+        "latency_ms": 3.97,
         "leak": false,
         "ndcg_at_5": 0.4307,
         "stratum": "paraphrase",
@@ -864,7 +865,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-p05",
-        "latency_ms": 9.39,
+        "latency_ms": 10.95,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "paraphrase",
@@ -879,7 +880,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-p06",
-        "latency_ms": 10.1,
+        "latency_ms": 10.8,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "paraphrase",
@@ -894,7 +895,7 @@
       {
         "first_gold_rank": 4,
         "id": "acme-p07",
-        "latency_ms": 11.08,
+        "latency_ms": 13.39,
         "leak": false,
         "ndcg_at_5": 0.2641,
         "stratum": "paraphrase",
@@ -909,7 +910,7 @@
       {
         "first_gold_rank": 4,
         "id": "nova-p01",
-        "latency_ms": 6.17,
+        "latency_ms": 7.16,
         "leak": false,
         "ndcg_at_5": 0.2641,
         "stratum": "paraphrase",
@@ -924,7 +925,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-p02",
-        "latency_ms": 5.25,
+        "latency_ms": 5.52,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "paraphrase",
@@ -939,7 +940,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-p03",
-        "latency_ms": 5.72,
+        "latency_ms": 5.76,
         "leak": false,
         "ndcg_at_5": 0.8772,
         "stratum": "paraphrase",
@@ -954,7 +955,7 @@
       {
         "first_gold_rank": 3,
         "id": "acme-s01",
-        "latency_ms": 4.18,
+        "latency_ms": 4.09,
         "leak": false,
         "ndcg_at_5": 0.2346,
         "stratum": "semantic",
@@ -969,7 +970,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-s02",
-        "latency_ms": 3.44,
+        "latency_ms": 3.75,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "semantic",
@@ -984,7 +985,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-s03",
-        "latency_ms": 11.09,
+        "latency_ms": 14.28,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "semantic",
@@ -999,7 +1000,7 @@
       {
         "first_gold_rank": 2,
         "id": "acme-s04",
-        "latency_ms": 12.58,
+        "latency_ms": 11.13,
         "leak": false,
         "ndcg_at_5": 0.6309,
         "stratum": "semantic",
@@ -1014,7 +1015,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s05",
-        "latency_ms": 1.71,
+        "latency_ms": 1.54,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -1027,7 +1028,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-s06",
-        "latency_ms": 10.83,
+        "latency_ms": 10.28,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "semantic",
@@ -1042,7 +1043,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s07",
-        "latency_ms": 10.46,
+        "latency_ms": 9.79,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -1050,14 +1051,14 @@
           "acme-vinv-6001:Line Items",
           "acme-vinv-6001:Header",
           "acme-vinv-6001:Remittance and Terms",
-          "acme-vinv-6001:Invoice Details",
-          "acme-vinv-6001:Notes"
+          "acme-vinv-7150:Notes",
+          "acme-vinv-7150-resubmitted:Notes"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "acme-s08",
-        "latency_ms": 10.21,
+        "latency_ms": 10.36,
         "leak": false,
         "ndcg_at_5": 0.8772,
         "stratum": "semantic",
@@ -1072,7 +1073,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-s09",
-        "latency_ms": 11.04,
+        "latency_ms": 10.48,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "semantic",
@@ -1087,7 +1088,7 @@
       {
         "first_gold_rank": 2,
         "id": "nova-s01",
-        "latency_ms": 5.66,
+        "latency_ms": 5.72,
         "leak": false,
         "ndcg_at_5": 0.6309,
         "stratum": "semantic",
@@ -1102,7 +1103,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-s02",
-        "latency_ms": 5.34,
+        "latency_ms": 5.47,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "semantic",
@@ -1117,7 +1118,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-s03",
-        "latency_ms": 5.32,
+        "latency_ms": 5.38,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -1132,22 +1133,22 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e01",
-        "latency_ms": 10.72,
+        "latency_ms": 11.68,
         "leak": false,
-        "ndcg_at_5": 1.0,
+        "ndcg_at_5": 0.7227,
         "stratum": "exact_identifier",
         "top5": [
           "acme-vinv-3307:Totals",
           "acme-vinv-3307:Invoice Details",
           "acme-vinv-3307:Remittance and Terms",
-          "acme-vinv-3307:Header",
-          "acme-vinv-3307:Notes"
+          "acme-vinv-4410:Totals",
+          "acme-vinv-9020:Totals"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "acme-e02",
-        "latency_ms": 11.78,
+        "latency_ms": 13.49,
         "leak": false,
         "ndcg_at_5": 0.3392,
         "stratum": "exact_identifier",
@@ -1162,7 +1163,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e03",
-        "latency_ms": 4.6,
+        "latency_ms": 4.3,
         "leak": false,
         "ndcg_at_5": 0.4704,
         "stratum": "exact_identifier",
@@ -1177,7 +1178,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e04",
-        "latency_ms": 10.64,
+        "latency_ms": 10.73,
         "leak": false,
         "ndcg_at_5": 0.3392,
         "stratum": "exact_identifier",
@@ -1192,7 +1193,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e05",
-        "latency_ms": 9.53,
+        "latency_ms": 9.93,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "exact_identifier",
@@ -1207,7 +1208,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-e01",
-        "latency_ms": 4.81,
+        "latency_ms": 4.93,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "exact_identifier",
@@ -1222,7 +1223,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-e02",
-        "latency_ms": 6.21,
+        "latency_ms": 6.23,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "exact_identifier",
@@ -1237,7 +1238,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-e03",
-        "latency_ms": 6.02,
+        "latency_ms": 7.11,
         "leak": false,
         "ndcg_at_5": 0.3392,
         "stratum": "exact_identifier",
@@ -1252,7 +1253,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-r01",
-        "latency_ms": 3.28,
+        "latency_ms": 4.03,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -1265,7 +1266,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-r02",
-        "latency_ms": 10.9,
+        "latency_ms": 12.16,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -1280,7 +1281,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-r03",
-        "latency_ms": 1.86,
+        "latency_ms": 1.77,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -1292,7 +1293,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-r01",
-        "latency_ms": 4.77,
+        "latency_ms": 6.36,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -1300,14 +1301,14 @@
           "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
           "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
           "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
-          "nova-runbook-handbook:4. search-api (Tier 2, owner: search)",
-          "nova-support-handbook:Queues"
+          "nova-support-handbook:Queues",
+          "nova-sla-policy-2025:2. Severity Definitions"
         ]
       },
       {
         "first_gold_rank": null,
         "id": "nova-r02",
-        "latency_ms": 5.7,
+        "latency_ms": 6.65,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -1322,7 +1323,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-r03",
-        "latency_ms": 5.76,
+        "latency_ms": 6.58,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -1339,7 +1340,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p01",
-        "latency_ms": 13.78,
+        "latency_ms": 11.67,
         "leak": false,
         "ndcg_at_5": 0.8503,
         "stratum": "paraphrase",
@@ -1354,7 +1355,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p02",
-        "latency_ms": 12.27,
+        "latency_ms": 11.33,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "paraphrase",
@@ -1369,7 +1370,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p03",
-        "latency_ms": 11.79,
+        "latency_ms": 13.03,
         "leak": false,
         "ndcg_at_5": 0.9675,
         "stratum": "paraphrase",
@@ -1384,7 +1385,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p04",
-        "latency_ms": 12.28,
+        "latency_ms": 12.06,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "paraphrase",
@@ -1399,7 +1400,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-p05",
-        "latency_ms": 23.74,
+        "latency_ms": 19.75,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "paraphrase",
@@ -1414,7 +1415,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p06",
-        "latency_ms": 24.22,
+        "latency_ms": 24.46,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "paraphrase",
@@ -1429,22 +1430,22 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p07",
-        "latency_ms": 21.85,
+        "latency_ms": 18.67,
         "leak": false,
-        "ndcg_at_5": 0.8503,
+        "ndcg_at_5": 0.6131,
         "stratum": "paraphrase",
         "top5": [
           "acme-ap-procedures:1. Purpose",
           "acme-ap-procedures:4. Discrepancy Handling",
           "acme-ap-procedures:5. Duplicate Invoices",
-          "acme-ap-procedures:6. Bank Detail Changes",
-          "acme-ap-procedures:2. Matching Steps"
+          "acme-vinv-6620:Remittance and Terms",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "nova-p01",
-        "latency_ms": 13.13,
+        "latency_ms": 13.09,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "paraphrase",
@@ -1459,7 +1460,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-p02",
-        "latency_ms": 13.34,
+        "latency_ms": 15.43,
         "leak": false,
         "ndcg_at_5": 0.7039,
         "stratum": "paraphrase",
@@ -1474,7 +1475,7 @@
       {
         "first_gold_rank": 2,
         "id": "nova-p03",
-        "latency_ms": 15.05,
+        "latency_ms": 14.93,
         "leak": false,
         "ndcg_at_5": 0.6934,
         "stratum": "paraphrase",
@@ -1482,14 +1483,14 @@
           "nova-postmortem-2025-09-checkout:Lessons",
           "nova-postmortem-2025-09-checkout:Summary",
           "nova-postmortem-2025-09-checkout:Timeline",
-          "nova-postmortem-2025-09-checkout:Header",
-          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)"
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
+          "nova-runbook-handbook:3. cart-api (Tier 1, owner: commerce)"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "acme-s01",
-        "latency_ms": 11.94,
+        "latency_ms": 11.14,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -1504,7 +1505,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s02",
-        "latency_ms": 11.91,
+        "latency_ms": 13.7,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -1519,7 +1520,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s03",
-        "latency_ms": 28.09,
+        "latency_ms": 21.72,
         "leak": false,
         "ndcg_at_5": 0.8503,
         "stratum": "semantic",
@@ -1534,7 +1535,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s04",
-        "latency_ms": 23.76,
+        "latency_ms": 25.1,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -1549,7 +1550,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s05",
-        "latency_ms": 9.2,
+        "latency_ms": 10.3,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -1562,7 +1563,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s06",
-        "latency_ms": 18.31,
+        "latency_ms": 19.24,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -1577,7 +1578,7 @@
       {
         "first_gold_rank": 2,
         "id": "acme-s07",
-        "latency_ms": 23.37,
+        "latency_ms": 22.21,
         "leak": false,
         "ndcg_at_5": 0.6309,
         "stratum": "semantic",
@@ -1585,14 +1586,14 @@
           "acme-vinv-6001:Header",
           "acme-vinv-6001:Line Items",
           "acme-vinv-6001:Notes",
-          "acme-vinv-6001:Invoice Details",
-          "acme-ap-procedures:2. Matching Steps"
+          "acme-ap-procedures:2. Matching Steps",
+          "acme-ap-procedures:1. Purpose"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "acme-s08",
-        "latency_ms": 19.36,
+        "latency_ms": 18.99,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -1607,7 +1608,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-s09",
-        "latency_ms": 23.52,
+        "latency_ms": 21.32,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "semantic",
@@ -1622,7 +1623,7 @@
       {
         "first_gold_rank": 2,
         "id": "nova-s01",
-        "latency_ms": 15.8,
+        "latency_ms": 13.81,
         "leak": false,
         "ndcg_at_5": 0.6309,
         "stratum": "semantic",
@@ -1637,7 +1638,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-s02",
-        "latency_ms": 15.06,
+        "latency_ms": 13.43,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "semantic",
@@ -1652,7 +1653,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-s03",
-        "latency_ms": 13.65,
+        "latency_ms": 15.72,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -1667,7 +1668,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e01",
-        "latency_ms": 24.38,
+        "latency_ms": 21.94,
         "leak": false,
         "ndcg_at_5": 0.3392,
         "stratum": "exact_identifier",
@@ -1682,7 +1683,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-e02",
-        "latency_ms": 19.14,
+        "latency_ms": 21.88,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "exact_identifier",
@@ -1697,7 +1698,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e03",
-        "latency_ms": 12.8,
+        "latency_ms": 12.95,
         "leak": false,
         "ndcg_at_5": 0.5087,
         "stratum": "exact_identifier",
@@ -1712,7 +1713,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e04",
-        "latency_ms": 18.06,
+        "latency_ms": 17.68,
         "leak": false,
         "ndcg_at_5": 0.3392,
         "stratum": "exact_identifier",
@@ -1727,7 +1728,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e05",
-        "latency_ms": 21.27,
+        "latency_ms": 17.43,
         "leak": false,
         "ndcg_at_5": 0.9197,
         "stratum": "exact_identifier",
@@ -1742,7 +1743,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-e01",
-        "latency_ms": 11.29,
+        "latency_ms": 12.16,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "exact_identifier",
@@ -1757,7 +1758,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-e02",
-        "latency_ms": 13.46,
+        "latency_ms": 11.06,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "exact_identifier",
@@ -1772,7 +1773,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-e03",
-        "latency_ms": 14.93,
+        "latency_ms": 13.25,
         "leak": false,
         "ndcg_at_5": 0.3392,
         "stratum": "exact_identifier",
@@ -1787,7 +1788,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-r01",
-        "latency_ms": 12.45,
+        "latency_ms": 11.85,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -1802,7 +1803,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-r02",
-        "latency_ms": 20.31,
+        "latency_ms": 20.3,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -1817,7 +1818,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-r03",
-        "latency_ms": 7.41,
+        "latency_ms": 6.87,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -1830,7 +1831,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-r01",
-        "latency_ms": 13.31,
+        "latency_ms": 11.86,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -1838,14 +1839,14 @@
           "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
           "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
           "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
-          "nova-runbook-handbook:9. ledger-service (Tier 1, owner: finance-platform)",
-          "nova-support-handbook:Header"
+          "nova-support-handbook:Header",
+          "nova-tickets-export-2025-11:TCK-4502 - Invoice PDF missing logo"
         ]
       },
       {
         "first_gold_rank": null,
         "id": "nova-r02",
-        "latency_ms": 15.96,
+        "latency_ms": 14.82,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -1860,7 +1861,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-r03",
-        "latency_ms": 13.18,
+        "latency_ms": 12.31,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -1877,7 +1878,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p01",
-        "latency_ms": 117.01,
+        "latency_ms": 122.92,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "paraphrase",
@@ -1892,7 +1893,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p02",
-        "latency_ms": 131.17,
+        "latency_ms": 123.27,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "paraphrase",
@@ -1907,7 +1908,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p03",
-        "latency_ms": 124.22,
+        "latency_ms": 131.67,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "paraphrase",
@@ -1922,7 +1923,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p04",
-        "latency_ms": 118.96,
+        "latency_ms": 115.04,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "paraphrase",
@@ -1937,7 +1938,7 @@
       {
         "first_gold_rank": 4,
         "id": "acme-p05",
-        "latency_ms": 443.68,
+        "latency_ms": 421.22,
         "leak": false,
         "ndcg_at_5": 0.4307,
         "stratum": "paraphrase",
@@ -1952,7 +1953,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p06",
-        "latency_ms": 425.11,
+        "latency_ms": 411.93,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "paraphrase",
@@ -1967,22 +1968,22 @@
       {
         "first_gold_rank": 2,
         "id": "acme-p07",
-        "latency_ms": 274.71,
+        "latency_ms": 311.24,
         "leak": false,
-        "ndcg_at_5": 0.6509,
+        "ndcg_at_5": 0.3869,
         "stratum": "paraphrase",
         "top5": [
           "acme-ap-procedures:4. Discrepancy Handling",
           "acme-ap-procedures:1. Purpose",
           "acme-ap-procedures:5. Duplicate Invoices",
-          "acme-ap-procedures:2. Matching Steps",
-          "acme-vinv-3301:Remittance and Terms"
+          "acme-vinv-3301:Remittance and Terms",
+          "acme-vinv-3307:Remittance and Terms"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "nova-p01",
-        "latency_ms": 195.16,
+        "latency_ms": 200.81,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "paraphrase",
@@ -1997,7 +1998,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-p02",
-        "latency_ms": 179.31,
+        "latency_ms": 196.08,
         "leak": false,
         "ndcg_at_5": 0.6714,
         "stratum": "paraphrase",
@@ -2012,7 +2013,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-p03",
-        "latency_ms": 200.78,
+        "latency_ms": 191.29,
         "leak": false,
         "ndcg_at_5": 0.9197,
         "stratum": "paraphrase",
@@ -2020,14 +2021,14 @@
           "nova-postmortem-2025-09-checkout:Summary",
           "nova-postmortem-2025-09-checkout:Lessons",
           "nova-postmortem-2025-09-checkout:Timeline",
-          "nova-postmortem-2025-09-checkout:Header",
-          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)"
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
+          "nova-runbook-handbook:3. cart-api (Tier 1, owner: commerce)"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "acme-s01",
-        "latency_ms": 116.2,
+        "latency_ms": 121.11,
         "leak": false,
         "ndcg_at_5": 0.906,
         "stratum": "semantic",
@@ -2042,7 +2043,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s02",
-        "latency_ms": 115.41,
+        "latency_ms": 114.92,
         "leak": false,
         "ndcg_at_5": 0.9197,
         "stratum": "semantic",
@@ -2057,7 +2058,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s03",
-        "latency_ms": 437.84,
+        "latency_ms": 429.02,
         "leak": false,
         "ndcg_at_5": 0.6131,
         "stratum": "semantic",
@@ -2072,7 +2073,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s04",
-        "latency_ms": 309.88,
+        "latency_ms": 309.1,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -2087,7 +2088,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s05",
-        "latency_ms": 36.8,
+        "latency_ms": 27.48,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -2100,7 +2101,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-s06",
-        "latency_ms": 390.82,
+        "latency_ms": 384.2,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "semantic",
@@ -2115,7 +2116,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s07",
-        "latency_ms": 410.04,
+        "latency_ms": 379.4,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -2123,14 +2124,14 @@
           "acme-vinv-6001:Line Items",
           "acme-vinv-6001:Header",
           "acme-vinv-6001:Invoice Details",
-          "acme-vinv-6001:Totals",
-          "acme-vinv-6001:Notes"
+          "acme-vinv-4410:Header",
+          "acme-vinv-3301:Notes"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "acme-s08",
-        "latency_ms": 403.13,
+        "latency_ms": 420.88,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -2138,14 +2139,14 @@
           "acme-vinv-5120:Notes",
           "acme-vinv-5120:Line Items",
           "acme-vinv-5120:Totals",
-          "acme-vinv-5120:Invoice Details",
-          "acme-vinv-3301:Totals"
+          "acme-vinv-3301:Totals",
+          "acme-pol-refund-v1:2. Approval Thresholds"
         ]
       },
       {
         "first_gold_rank": 3,
         "id": "acme-s09",
-        "latency_ms": 374.33,
+        "latency_ms": 371.41,
         "leak": false,
         "ndcg_at_5": 0.5,
         "stratum": "semantic",
@@ -2160,7 +2161,7 @@
       {
         "first_gold_rank": 2,
         "id": "nova-s01",
-        "latency_ms": 199.62,
+        "latency_ms": 210.36,
         "leak": false,
         "ndcg_at_5": 0.6309,
         "stratum": "semantic",
@@ -2175,7 +2176,7 @@
       {
         "first_gold_rank": 5,
         "id": "nova-s02",
-        "latency_ms": 202.98,
+        "latency_ms": 221.5,
         "leak": false,
         "ndcg_at_5": 0.3869,
         "stratum": "semantic",
@@ -2190,7 +2191,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-s03",
-        "latency_ms": 196.63,
+        "latency_ms": 173.67,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -2205,7 +2206,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e01",
-        "latency_ms": 377.81,
+        "latency_ms": 390.02,
         "leak": false,
         "ndcg_at_5": 0.4852,
         "stratum": "exact_identifier",
@@ -2220,7 +2221,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e02",
-        "latency_ms": 376.8,
+        "latency_ms": 357.47,
         "leak": false,
         "ndcg_at_5": 0.3392,
         "stratum": "exact_identifier",
@@ -2235,7 +2236,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e03",
-        "latency_ms": 118.55,
+        "latency_ms": 106.47,
         "leak": false,
         "ndcg_at_5": 0.5087,
         "stratum": "exact_identifier",
@@ -2250,7 +2251,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e04",
-        "latency_ms": 384.94,
+        "latency_ms": 405.92,
         "leak": false,
         "ndcg_at_5": 0.3392,
         "stratum": "exact_identifier",
@@ -2265,7 +2266,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e05",
-        "latency_ms": 375.88,
+        "latency_ms": 379.55,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "exact_identifier",
@@ -2280,7 +2281,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-e01",
-        "latency_ms": 156.49,
+        "latency_ms": 179.93,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "exact_identifier",
@@ -2295,7 +2296,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-e02",
-        "latency_ms": 156.95,
+        "latency_ms": 170.29,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "exact_identifier",
@@ -2303,14 +2304,14 @@
           "nova-runbook-handbook:9. ledger-service (Tier 1, owner: finance-platform)",
           "nova-runbook-handbook:7. auth-service (Tier 1, owner: identity)",
           "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
-          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
-          "nova-sla-policy-2025:2. Severity Definitions"
+          "nova-sla-policy-2025:2. Severity Definitions",
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "nova-e03",
-        "latency_ms": 172.23,
+        "latency_ms": 206.32,
         "leak": false,
         "ndcg_at_5": 0.6399,
         "stratum": "exact_identifier",
@@ -2325,7 +2326,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-r01",
-        "latency_ms": 102.42,
+        "latency_ms": 118.33,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -2340,7 +2341,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-r02",
-        "latency_ms": 425.54,
+        "latency_ms": 447.6,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -2355,7 +2356,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-r03",
-        "latency_ms": 21.79,
+        "latency_ms": 21.61,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -2368,7 +2369,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-r01",
-        "latency_ms": 195.94,
+        "latency_ms": 191.18,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -2376,14 +2377,14 @@
           "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
           "nova-runbook-handbook:4. search-api (Tier 2, owner: search)",
           "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
-          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
-          "nova-support-handbook:Queues"
+          "nova-support-handbook:Queues",
+          "nova-postmortem-2025-09-checkout:Lessons"
         ]
       },
       {
         "first_gold_rank": null,
         "id": "nova-r02",
-        "latency_ms": 187.01,
+        "latency_ms": 179.86,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -2398,7 +2399,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-r03",
-        "latency_ms": 189.99,
+        "latency_ms": 185.01,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -2415,7 +2416,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p01",
-        "latency_ms": 13.83,
+        "latency_ms": 12.91,
         "leak": false,
         "ndcg_at_5": 0.8503,
         "stratum": "paraphrase",
@@ -2430,7 +2431,7 @@
       {
         "first_gold_rank": 3,
         "id": "acme-p02",
-        "latency_ms": 11.68,
+        "latency_ms": 12.34,
         "leak": false,
         "ndcg_at_5": 0.5706,
         "stratum": "paraphrase",
@@ -2445,7 +2446,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p03",
-        "latency_ms": 12.16,
+        "latency_ms": 11.6,
         "leak": false,
         "ndcg_at_5": 0.9675,
         "stratum": "paraphrase",
@@ -2460,7 +2461,7 @@
       {
         "first_gold_rank": 2,
         "id": "acme-p04",
-        "latency_ms": 11.95,
+        "latency_ms": 10.97,
         "leak": false,
         "ndcg_at_5": 0.6309,
         "stratum": "paraphrase",
@@ -2475,7 +2476,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-p05",
-        "latency_ms": 23.16,
+        "latency_ms": 25.09,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "paraphrase",
@@ -2490,7 +2491,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-p06",
-        "latency_ms": 26.42,
+        "latency_ms": 20.93,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "paraphrase",
@@ -2505,22 +2506,22 @@
       {
         "first_gold_rank": 2,
         "id": "acme-p07",
-        "latency_ms": 20.35,
+        "latency_ms": 25.86,
         "leak": false,
-        "ndcg_at_5": 0.6241,
+        "ndcg_at_5": 0.3869,
         "stratum": "paraphrase",
         "top5": [
           "acme-ap-procedures:4. Discrepancy Handling",
           "acme-ap-procedures:1. Purpose",
           "acme-ap-procedures:5. Duplicate Invoices",
-          "acme-ap-procedures:6. Bank Detail Changes",
-          "acme-ap-procedures:2. Matching Steps"
+          "acme-vinv-6620:Remittance and Terms",
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies"
         ]
       },
       {
         "first_gold_rank": 2,
         "id": "nova-p01",
-        "latency_ms": 16.01,
+        "latency_ms": 15.94,
         "leak": false,
         "ndcg_at_5": 0.6509,
         "stratum": "paraphrase",
@@ -2535,7 +2536,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-p02",
-        "latency_ms": 16.45,
+        "latency_ms": 15.36,
         "leak": false,
         "ndcg_at_5": 0.7039,
         "stratum": "paraphrase",
@@ -2550,22 +2551,22 @@
       {
         "first_gold_rank": 1,
         "id": "nova-p03",
-        "latency_ms": 13.39,
+        "latency_ms": 15.55,
         "leak": false,
-        "ndcg_at_5": 0.8772,
+        "ndcg_at_5": 0.6131,
         "stratum": "paraphrase",
         "top5": [
           "nova-postmortem-2025-09-checkout:Summary",
           "nova-postmortem-2025-09-checkout:Lessons",
           "nova-postmortem-2025-09-checkout:Header",
-          "nova-postmortem-2025-09-checkout:Timeline",
-          "nova-runbook-handbook:3. cart-api (Tier 1, owner: commerce)"
+          "nova-runbook-handbook:3. cart-api (Tier 1, owner: commerce)",
+          "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "acme-s01",
-        "latency_ms": 12.63,
+        "latency_ms": 11.54,
         "leak": false,
         "ndcg_at_5": 0.4693,
         "stratum": "semantic",
@@ -2574,13 +2575,13 @@
           "acme-billing-faq:How long do refunds take to post?",
           "acme-pol-refund-v1:5. Damaged Goods",
           "acme-billing-faq:Header",
-          "acme-billing-faq:Can refunds be sent to a different card?"
+          "acme-pol-refund-v2:5. Overbilling and Invoice Anomalies"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "acme-s02",
-        "latency_ms": 12.31,
+        "latency_ms": 10.33,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -2595,7 +2596,7 @@
       {
         "first_gold_rank": 3,
         "id": "acme-s03",
-        "latency_ms": 23.98,
+        "latency_ms": 24.16,
         "leak": false,
         "ndcg_at_5": 0.3066,
         "stratum": "semantic",
@@ -2610,7 +2611,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s04",
-        "latency_ms": 20.98,
+        "latency_ms": 26.46,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -2625,7 +2626,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s05",
-        "latency_ms": 9.04,
+        "latency_ms": 9.44,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -2638,7 +2639,7 @@
       {
         "first_gold_rank": 4,
         "id": "acme-s06",
-        "latency_ms": 20.01,
+        "latency_ms": 18.99,
         "leak": false,
         "ndcg_at_5": 0.4307,
         "stratum": "semantic",
@@ -2653,7 +2654,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-s07",
-        "latency_ms": 24.66,
+        "latency_ms": 21.87,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -2661,14 +2662,14 @@
           "acme-vinv-6001:Line Items",
           "acme-vinv-6001:Header",
           "acme-vinv-6001:Notes",
-          "acme-vinv-6001:Remittance and Terms",
-          "acme-vinv-6001:Invoice Details"
+          "acme-ap-procedures:5. Duplicate Invoices",
+          "acme-vinv-4410:Invoice Details"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "acme-s08",
-        "latency_ms": 20.24,
+        "latency_ms": 24.1,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -2683,7 +2684,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-s09",
-        "latency_ms": 18.77,
+        "latency_ms": 19.64,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "semantic",
@@ -2698,7 +2699,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-s01",
-        "latency_ms": 14.0,
+        "latency_ms": 16.39,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -2713,7 +2714,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-s02",
-        "latency_ms": 13.89,
+        "latency_ms": 14.92,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "semantic",
@@ -2728,7 +2729,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-s03",
-        "latency_ms": 12.69,
+        "latency_ms": 12.45,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "semantic",
@@ -2743,7 +2744,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e01",
-        "latency_ms": 22.34,
+        "latency_ms": 22.04,
         "leak": false,
         "ndcg_at_5": 0.3392,
         "stratum": "exact_identifier",
@@ -2758,7 +2759,7 @@
       {
         "first_gold_rank": 3,
         "id": "acme-e02",
-        "latency_ms": 21.87,
+        "latency_ms": 18.9,
         "leak": false,
         "ndcg_at_5": 0.1696,
         "stratum": "exact_identifier",
@@ -2773,7 +2774,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e03",
-        "latency_ms": 11.41,
+        "latency_ms": 10.7,
         "leak": false,
         "ndcg_at_5": 0.4852,
         "stratum": "exact_identifier",
@@ -2788,7 +2789,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e04",
-        "latency_ms": 21.28,
+        "latency_ms": 23.22,
         "leak": false,
         "ndcg_at_5": 0.3392,
         "stratum": "exact_identifier",
@@ -2803,7 +2804,7 @@
       {
         "first_gold_rank": 1,
         "id": "acme-e05",
-        "latency_ms": 20.67,
+        "latency_ms": 23.19,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "exact_identifier",
@@ -2818,7 +2819,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-e01",
-        "latency_ms": 13.68,
+        "latency_ms": 14.3,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "exact_identifier",
@@ -2833,7 +2834,7 @@
       {
         "first_gold_rank": 1,
         "id": "nova-e02",
-        "latency_ms": 12.4,
+        "latency_ms": 13.09,
         "leak": false,
         "ndcg_at_5": 1.0,
         "stratum": "exact_identifier",
@@ -2841,14 +2842,14 @@
           "nova-runbook-handbook:9. ledger-service (Tier 1, owner: finance-platform)",
           "nova-runbook-handbook:7. auth-service (Tier 1, owner: identity)",
           "nova-runbook-handbook:1. General Rules",
-          "nova-runbook-handbook:3. cart-api (Tier 1, owner: commerce)",
-          "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)"
+          "nova-tickets-export-2025-11:TCK-4471 - Login failures after password reset",
+          "nova-sla-policy-2024:3. Change Control"
         ]
       },
       {
         "first_gold_rank": 1,
         "id": "nova-e03",
-        "latency_ms": 13.51,
+        "latency_ms": 13.43,
         "leak": false,
         "ndcg_at_5": 0.3392,
         "stratum": "exact_identifier",
@@ -2863,7 +2864,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-r01",
-        "latency_ms": 12.15,
+        "latency_ms": 10.34,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -2878,7 +2879,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-r02",
-        "latency_ms": 21.95,
+        "latency_ms": 25.09,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -2893,7 +2894,7 @@
       {
         "first_gold_rank": null,
         "id": "acme-r03",
-        "latency_ms": 7.0,
+        "latency_ms": 7.2,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -2906,7 +2907,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-r01",
-        "latency_ms": 15.62,
+        "latency_ms": 13.43,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -2914,14 +2915,14 @@
           "nova-runbook-handbook:5. payments-db (Tier 1, owner: database)",
           "nova-runbook-handbook:12. qa-payments-sandbox (staging, owner: payments-platform)",
           "nova-runbook-handbook:2. checkout-api (Tier 1, owner: payments-platform)",
-          "nova-runbook-handbook:4. search-api (Tier 2, owner: search)",
-          "nova-support-handbook:Queues"
+          "nova-support-handbook:Queues",
+          "nova-support-handbook:Header"
         ]
       },
       {
         "first_gold_rank": null,
         "id": "nova-r02",
-        "latency_ms": 15.09,
+        "latency_ms": 16.64,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -2936,7 +2937,7 @@
       {
         "first_gold_rank": null,
         "id": "nova-r03",
-        "latency_ms": 12.7,
+        "latency_ms": 15.38,
         "leak": false,
         "ndcg_at_5": 0.0,
         "stratum": "rbac_probe",
@@ -2958,5 +2959,5 @@
     "semantic": 12
   },
   "top_k": 5,
-  "wall_time_s": 36.1
+  "wall_time_s": 36.0
 }

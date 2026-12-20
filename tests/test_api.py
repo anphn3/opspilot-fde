@@ -73,7 +73,7 @@ async def _create_run(
 async def test_health_and_identity(api: httpx.AsyncClient) -> None:
     health = (await api.get("/healthz")).json()
     assert health["status"] == "ok"
-    assert health["tenants"] == [ACME, NOVA]
+    assert health["tenants"] == [ACME, "meridian-health", NOVA]
     me = (await api.get("/api/v1/me", headers=await _login(api, NOVA, "u-ic-01"))).json()
     assert (me["tenant_id"], me["role"], me["clearance_rank"]) == (NOVA, "incident_commander", 2)
     assert "approve" in me["permissions"]

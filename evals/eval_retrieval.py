@@ -5,14 +5,15 @@
 
 Each arm indexes both tenants' generated PDFs into a fresh SQLite database with its embedder, then runs the 36
 cases of `evals/datasets/retrieval_semantic.jsonl` through the production `HybridRetriever` as each case's
-persona, so the RBAC pre-filter is exercised exactly as in a live run. Per answerable case it records where the
+persona, so the RBAC pre-filter and the per-document diversity cap are exercised exactly as in a live run. Per answerable case it records where the
 first gold chunk ranks in the top 5; for every case it checks that no returned chunk lies outside the persona's
 scope (and none comes from the case's forbidden documents).
 
 Metrics (answerable cases; gold = chunks matching a `(doc_id, section substring)` target):
 * Recall@k: share of queries with at least one gold chunk in the top k (success@k, as in DPR-style QA eval).
 * MRR@5: mean reciprocal rank of the first gold chunk (0 if none in the top 5).
-* NDCG@5: binary-gain NDCG over all gold chunks the persona may see.
+* NDCG@5: binary-gain NDCG over all gold chunks the persona may see (the cap keeps a document to at most
+  `MAX_CHUNKS_PER_DOC` of the top 5 while others have candidates, which bounds the gain of gold-dense documents).
 * RBAC leak rate: share of all cases (probes included) returning any chunk the persona may not see. Gate: 0.0%.
 * Latency: wall time of `HybridRetriever.search` per query (median of repeats), p50/p95 over queries, after a
   warm-up; model load time is reported separately as cold start.
@@ -43,7 +44,7 @@ from sqlalchemy import select
 from evals.harness import ensure_generated_data
 from evals.metrics import mcnemar_exact, percentile
 from opspilot.core.auth import AccessScope, principal_for, scope_for
-from opspilot.core.config import TenantRegistry
+from opspilot.core.config import DEFAULT_MAX_CHUNKS_PER_DOC, TenantRegistry
 from opspilot.core.db import Database
 from opspilot.core.models import Chunk
 from opspilot.retrieval.embeddings import Embedder, FastEmbedEmbedder, HashingEmbedder
@@ -55,6 +56,7 @@ from opspilot.settings import Settings, get_settings
 
 DATASET = Path(__file__).resolve().parent / "datasets" / "retrieval_semantic.jsonl"
 TOP_K = 5
+MAX_CHUNKS_PER_DOC = DEFAULT_MAX_CHUNKS_PER_DOC  # the production default (see `retrieval.search.diversify`)
 REPORT_STEM = "retrieval_benchmark"
 
 
@@ -212,7 +214,13 @@ async def run_arm(
     retriever = HybridRetriever(corpus.db, corpus.embedder, reranker, channels=arm.channels)
     warm_started = time.perf_counter()
     for case in cases[:2]:  # loads ONNX sessions and fills caches: cold start is reported, not averaged in
-        await retriever.search(scopes[case["id"]], [case["query"]], top_k=TOP_K, backfill_versions=False)
+        await retriever.search(
+            scopes[case["id"]],
+            [case["query"]],
+            top_k=TOP_K,
+            backfill_versions=False,
+            max_chunks_per_doc=MAX_CHUNKS_PER_DOC,
+        )
     cold_start_s = time.perf_counter() - warm_started
     outcomes: list[CaseOutcome] = []
     for case in cases:
@@ -221,7 +229,13 @@ async def run_arm(
         chunks: list[RetrievedChunk] = []
         for _ in range(repeats):
             started = time.perf_counter()
-            result = await retriever.search(scope, [case["query"]], top_k=TOP_K, backfill_versions=False)
+            result = await retriever.search(
+                scope,
+                [case["query"]],
+                top_k=TOP_K,
+                backfill_versions=False,
+                max_chunks_per_doc=MAX_CHUNKS_PER_DOC,
+            )
             timings.append((time.perf_counter() - started) * 1000)
             chunks = result.chunks[:TOP_K]
         forbidden = set(case["forbidden_doc_ids"])
@@ -369,6 +383,7 @@ async def run(
         "answerable_cases": sum(1 for case in cases if case["relevant"]),
         "strata": dict(sorted(Counter(case["stratum"] for case in cases).items())),
         "top_k": TOP_K,
+        "max_chunks_per_doc": MAX_CHUNKS_PER_DOC,
         "repeats": repeats,
         "backend": "sqlite-python (Okapi BM25 + cosine in Python)",
         "environment": {
@@ -415,7 +430,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         f"Generated {report['generated_at']} - dataset `{report['dataset']}` - {report['cases']} cases "
         f"({report['answerable_cases']} answerable + {report['strata'].get('rbac_probe', 0)} RBAC probes) - "
-        f"top-{report['top_k']} - gate: **{'PASS' if report['gate']['passed'] else 'FAIL'}**",
+        f"top-{report['top_k']} (at most {report['max_chunks_per_doc']} per document) - "
+        f"gate: **{'PASS' if report['gate']['passed'] else 'FAIL'}**",
         "",
         f"Measured on CPU: Python {env['python']}, {env['platform']}, {env['processor']}; "
         f"fastembed {env['fastembed']}, onnxruntime {env['onnxruntime']}. "
@@ -468,6 +484,10 @@ def render_markdown(report: dict[str, Any]) -> str:
         "signal and evidence of direction, not as a general retrieval-quality claim.",
         "- Recall@k is success@k (at least one gold chunk in the top k). Gold labels are chunk-level "
         "(document + section), and both versions of a versioned policy clause count as relevant.",
+        f"- Production diversity rule: at most {report['max_chunks_per_doc']} chunks of one document in the top "
+        f"{report['top_k']} while other documents have candidates (the defense against keyword-stuffed PDFs crowding "
+        "out the governing documents). It leaves Recall@k and MRR unchanged here and costs NDCG@5 up to two points, "
+        "on queries whose gold chunks all sit in one document.",
         "- Latency is the SQLite path, where BM25 and cosine run in Python over the persona's authorized rows; "
         "Postgres + pgvector moves both into the database. Neural arms add ONNX inference on CPU.",
         "- `bge-small-en-v1.5` is fastembed's ONNX export (Qdrant/bge-small-en-v1.5-onnx-Q); queries carry the "

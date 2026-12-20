@@ -479,6 +479,11 @@ def create_app(container: Container | None = None) -> FastAPI:
     async def calibration_report(c: ContainerDep, _: PrincipalDep) -> dict[str, Any]:
         return _report(c, "calibration.json", "no judge calibration report yet; run `make calibrate`")
 
+    @app.get("/api/v1/evals/retrieval")
+    async def retrieval_report(c: ContainerDep, _: PrincipalDep) -> dict[str, Any]:
+        """The retrieval ablation (BM25 / hashing / neural dense / neural hybrid + cross-encoder)."""
+        return _report(c, "retrieval_benchmark.json", "no retrieval benchmark yet; run `make eval-retrieval`")
+
     # ---- dashboard demo affordances (dev auth only) ------------------------------------------------------
     @app.get("/api/v1/dev/catalog")
     async def dev_catalog(c: ContainerDep) -> dict[str, Any]:

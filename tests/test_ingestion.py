@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from tests.conftest import Corpus
 
 # (indexed, failed) per tenant: each tenant ships two deliberately broken uploads (truncated, empty).
-EXPECTED = {"acme-finops": (18, 2), "nova-it-support": (9, 2)}
+EXPECTED = {"acme-finops": (18, 2), "nova-it-support": (9, 2), "meridian-health": (7, 2)}
 
 
 def _manifest(container: Container, tenant_id: str) -> dict[str, Any]:
@@ -92,7 +92,7 @@ async def test_every_chunk_carries_citation_coordinates_and_its_documents_labels
     for indexes in per_document.values():
         assert sorted(indexes) == list(range(len(indexes)))
     failed = [doc for doc in documents.values() if doc.status == "failed"]
-    assert len(failed) == 4
+    assert len(failed) == sum(broken for _, broken in EXPECTED.values())  # the broken uploads, nothing else
     assert not any((doc.tenant_id, doc.doc_id) in per_document for doc in failed)
 
 

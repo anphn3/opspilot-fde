@@ -19,6 +19,7 @@ from opspilot.services import Container
 from opspilot.tools.executor import ToolCallRequest
 from tests.support import (
     ACME_PLANTED_PII,
+    MERIDIAN_PLANTED_PII,
     NOVA_PLANTED_PII,
     PayloadRecorder,
     leaked_values,
@@ -32,8 +33,8 @@ from tests.support import (
 if TYPE_CHECKING:
     from tests.conftest import ContainerFactory
 
-ACME, NOVA = "acme-finops", "nova-it-support"
-PLANTED = {ACME: ACME_PLANTED_PII, NOVA: NOVA_PLANTED_PII}
+ACME, NOVA, MERIDIAN = "acme-finops", "nova-it-support", "meridian-health"
+PLANTED = {ACME: ACME_PLANTED_PII, NOVA: NOVA_PLANTED_PII, MERIDIAN: MERIDIAN_PLANTED_PII}
 AS_OF = date(2025, 12, 10)
 
 SCENARIOS: dict[str, tuple[str, str, str, str, str]] = {
@@ -68,6 +69,22 @@ SCENARIOS: dict[str, tuple[str, str, str, str, str]] = {
         "knowledge_qa",
         "Which customer reported slow dashboard loads and how do we contact them?",
         "COMPLETED",
+    ),
+    # a medical director may read the restricted behavioral-health record: its SSN and contacts are PHI
+    "medical_director_reads_restricted_record": (
+        MERIDIAN,
+        "u-md-01",
+        "knowledge_qa",
+        "What is the SSN and contact phone on the record of J. R. Hale?",
+        "COMPLETED",
+    ),
+    "phi_in_a_paused_prior_auth": (
+        MERIDIAN,
+        "u-clm-01",
+        "prior_auth_review",
+        "Prior authorization request for encounter ENC-40017, member MBR-220981: lumbar spine MRI. Patient "
+        "callback (617) 555-0148, SSN 529-38-1176, email jon.hale.private@gmail.com for verification.",
+        "AWAITING_APPROVAL",
     ),
 }
 

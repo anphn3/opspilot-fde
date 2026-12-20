@@ -26,7 +26,11 @@ READ_ONLY_OPTION = "opspilot_read_only"
 
 POSTGRES_DDL: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS ix_chunks_embedding_hnsw ON chunks USING hnsw (embedding vector_cosine_ops)",
-    "CREATE INDEX IF NOT EXISTS ix_chunks_fts ON chunks USING gin (to_tsvector('english'::regconfig, content))",
+    # Full-text index over the lexical document of `retrieval.search.fts_document()` (title, section, content;
+    # the expression must stay identical for the planner to use it). Replaces the content-only `ix_chunks_fts`.
+    "DROP INDEX IF EXISTS ix_chunks_fts",
+    "CREATE INDEX IF NOT EXISTS ix_chunks_fts_doc ON chunks USING gin "
+    "(to_tsvector('english'::regconfig, doc_title || ' ' || section || ' ' || content))",
 )
 
 # Additive columns for databases created by an older schema (`create_all` never alters an existing table).

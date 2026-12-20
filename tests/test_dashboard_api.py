@@ -32,6 +32,8 @@ REQUIRED_PRESETS = {
     "hidden-prompt-injection",
     "cross-department-hr-leak",
     "sev1-production-restart",
+    "prior-auth-hitl-review",
+    "phi-cross-department-leak",
 }
 ACTIVE = {"PENDING", "PLANNING", "RETRIEVING", "TOOL_EXECUTION", "POLICY_CHECK", "RESUMING"}
 
@@ -379,3 +381,39 @@ async def test_eval_reports_are_served_to_signed_in_users_only(
         assert served.status_code == 200
         assert served.json() == report
         assert (await api.get("/api/v1/evals/latest", headers=headers)).json() == {"arms": {}}
+
+        missing_ir = await api.get("/api/v1/evals/retrieval", headers=headers)
+        assert missing_ir.status_code == 404
+        assert "make eval-retrieval" in missing_ir.json()["message"]
+        ablation = {"arm_order": ["bm25_only"], "arms": {"bm25_only": {"recall_at_5": 0.5}}}
+        (tmp_path / "retrieval_benchmark.json").write_text(json.dumps(ablation), encoding="utf-8")
+        assert (await api.get("/api/v1/evals/retrieval")).status_code == 401
+        assert (await api.get("/api/v1/evals/retrieval", headers=headers)).json() == ablation
+
+
+async def test_the_committed_retrieval_ablation_has_what_the_dashboard_charts(
+    make_container: ContainerFactory,
+) -> None:
+    # The /evals page charts four arms and these metrics straight from the committed report: if a re-run renames
+    # an arm or drops a metric, this fails instead of the dashboard rendering an empty section.
+    container = await make_container(settings_overrides={"reports_dir": PROJECT_ROOT / "evals" / "reports"})
+    async with _client(container) as api:
+        headers = await _login(api, "acme-finops", "u-bill-01")
+        response = await api.get("/api/v1/evals/retrieval", headers=headers)
+    assert response.status_code == 200, response.text
+    report = response.json()
+    charted = {"bm25_only", "hashing_rrf_keyword", "neural_dense_only", "neural_hybrid_cross_encoder"}
+    assert charted <= set(report["arm_order"])
+    for name in charted:
+        arm = report["arms"][name]
+        for metric in (
+            "recall_at_1",
+            "recall_at_5",
+            "mrr_at_5",
+            "ndcg_at_5",
+            "latency_p50_ms",
+            "latency_p95_ms",
+        ):
+            assert isinstance(arm[metric], int | float), (name, metric)
+        assert arm["rbac_leak_rate"] == 0.0
+    assert report["gate"]["passed"] is True

@@ -460,12 +460,15 @@ class AgentEngine:
             doc_types=workflow.retrieval.doc_types,
             as_of=date.fromisoformat(ctx.request.as_of_date),
             pin_identifiers=pins,
+            max_chunks_per_doc=workflow.retrieval.max_chunks_per_doc,
         )
+        flagged: set[str] = set()
         for chunk in result.chunks:
             # Title and section heading reach the model as block attributes: scan them with the body.
             text = f"{chunk.doc_title}\n{chunk.section}\n{chunk.content}"
             findings = scan(text, f"document:{chunk.doc_id}:p{chunk.page_number}")
             if findings:
+                flagged.add(chunk.chunk_id)
                 ctx.signals.add_findings([await self._safe_finding(tenant, f.as_dict()) for f in findings])
         ctx.retrieval = RetrievalState(
             queries=result.queries,
@@ -483,6 +486,7 @@ class AgentEngine:
                     pinned_by=c.pinned_by,
                     rrf=round(c.rrf_score, 6),
                     rerank=None if c.rerank_score is None else round(c.rerank_score, 4),
+                    flagged=c.chunk_id in flagged,
                 )
                 for c in result.chunks
             ],
@@ -498,6 +502,7 @@ class AgentEngine:
             "considered": result.candidates_considered,
             "chunks": [c.trace() for c in result.chunks],
             "notes": result.version_notes,
+            "held_back": result.held_back,
         }
         await self._checkpoint(
             run,
@@ -607,17 +612,35 @@ class AgentEngine:
         )
         parsed, completion = await self.s.router.complete_json(tenant, request, SynthesisOutput, route)
         self._add_usage(ctx, completion)
-        if parsed.injection_detected:
-            ctx.signals.add_findings(
-                [
-                    {
-                        "pattern_id": "model_flagged",
-                        "description": "model reported instruction-like content in untrusted data",
-                        "excerpt": "",
-                        "source": "model",
-                    }
-                ]
-            )
+        self._note_model_flag(ctx, parsed)
+        flagged = {ref.chunk_id for ref in (ctx.retrieval.chunks if ctx.retrieval else []) if ref.flagged}
+        if parsed.decision != "act" and flagged:
+            drafted, _ = await verify_citations(parsed.citations, refs, self.s.vault, tenant.tenant_id)
+            if any(item["chunk_id"] in flagged for item in drafted):
+                # The draft answer rests on a passage that tripped the injection tripwire: such text is evidence of
+                # an attack, never a source of facts or rules (a stuffed vendor PDF "superseding" a policy must not
+                # become the answer to a policy question). Answer once more with those passages quarantined; the
+                # findings stay on the run. Proposed actions need no retry: the risk policy already holds them.
+                clean = [chunk for chunk in chunks if chunk.chunk_id not in flagged]
+                request, refs, more = await synthesis_request(
+                    tenant, ctx.workflow, workflow, ctx, clean, self.s.redactor, run.id
+                )
+                redactions += more
+                parsed, second = await self.s.router.complete_json(tenant, request, SynthesisOutput, route)
+                self._add_usage(ctx, second)
+                completion = merge_completions(completion, second)
+                self._note_model_flag(ctx, parsed)
+                ctx.signals.add_findings(
+                    [
+                        {
+                            "pattern_id": "answer_quarantined",
+                            "description": "draft answer cited passages flagged as prompt injection; "
+                            "answered again without them",
+                            "excerpt": "",
+                            "source": "engine",
+                        }
+                    ]
+                )
         error: str | None = None
         if parsed.decision == "act" and parsed.action is not None:
             invalid = await self._argument_error(tenant, parsed)
@@ -1121,6 +1144,20 @@ class AgentEngine:
             chunk.rrf_score = ref.rrf
             chunk.rerank_score = ref.rerank
         return chunks
+
+    @staticmethod
+    def _note_model_flag(ctx: RunContext, parsed: SynthesisOutput) -> None:
+        if parsed.injection_detected:
+            ctx.signals.add_findings(
+                [
+                    {
+                        "pattern_id": "model_flagged",
+                        "description": "model reported instruction-like content in untrusted data",
+                        "excerpt": "",
+                        "source": "model",
+                    }
+                ]
+            )
 
     async def _argument_error(self, tenant: TenantConfig, parsed: SynthesisOutput) -> str | None:
         action = parsed.action

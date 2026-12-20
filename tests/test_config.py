@@ -30,10 +30,17 @@ def _write(tmp_path: Path, data: dict[str, Any], name: str = "tenant.yaml") -> P
     return path
 
 
-def test_both_tenants_load_with_distinct_behaviour_from_identical_code() -> None:
+def test_every_tenant_loads_with_distinct_behaviour_from_identical_code() -> None:
     registry = load_registry(TENANTS_DIR)
-    assert registry.ids() == ["acme-finops", "nova-it-support"]
+    assert registry.ids() == ["acme-finops", "meridian-health", "nova-it-support"]
     acme, nova = registry.get("acme-finops"), registry.get("nova-it-support")
+    meridian = registry.get("meridian-health")
+    assert meridian.workflows["prior_auth_review"].evidence_tools == ["get_encounter", "get_coverage"]
+    assert meridian.workflows["prior_auth_review"].action_tools == ["approve_prior_auth"]
+    assert {"procedure-must-be-covered", "authorization-above-auto-threshold"} <= {
+        rule.id for rule in meridian.risk_policy.rules
+    }
+    assert len({acme.config_hash, nova.config_hash, meridian.config_hash}) == 3
     assert acme.workflows["refund_request"].action_tools == ["issue_refund"]
     assert set(nova.workflows["incident_response"].action_tools) == {
         "restart_service",

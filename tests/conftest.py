@@ -6,7 +6,10 @@ Every test gets its own database pre-loaded with the generated corpus (both tena
   copied for each test, so tests are isolated and fast.
 * Postgres + pgvector: set OPSPILOT_TEST_DATABASE_URL to a *disposable* database
   (e.g. postgresql+asyncpg://opspilot:opspilot@localhost:5432/opspilot_test). Its tables are rebuilt
-  once per session; run, approval, idempotency, vault and audit tables are truncated before each test.
+  once per session; run, approval, idempotency, vault and audit tables are truncated before each test,
+  and the indexed corpus is fingerprinted: when a test ingested, replaced, re-embedded or relabelled
+  documents, they are removed or re-ingested from the manifests (ids are deterministic) before the next
+  test, so every test sees exactly the corpus it would see on SQLite.
 
 Containers are built through the production composition root with test-only knobs injected (no
 backoff sleeps, short connector timeouts, optional clock / fault hooks / LLM provider / payload observer).
@@ -24,12 +27,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import delete, select, text
 
 from evals.generate_datasets import load_cases
 from evals.harness import ensure_generated_data
 from opspilot.core.db import Database
-from opspilot.core.models import Base
+from opspilot.core.models import Base, Chunk, Document, TenantRecord
 from opspilot.retrieval.indexer import IngestionReport
 from opspilot.services import Container, build_container
 from opspilot.settings import Settings
@@ -59,26 +62,57 @@ def run_sync[T](coro: Coroutine[Any, Any, T]) -> T:
         return pool.submit(asyncio.run, coro).result()
 
 
+# Every column a test can change through ingestion or a direct UPDATE: tenants, documents, chunks.
+CorpusFingerprint = tuple[tuple[tuple[Any, ...], ...], ...]
+
+
 @dataclass(frozen=True)
 class Corpus:
     database_url: str
     sqlite_template: Path | None
     reports: dict[str, IngestionReport]
+    fingerprint: CorpusFingerprint = ()  # Postgres: the corpus as loaded, to detect and undo test changes
 
     @property
     def is_postgres(self) -> bool:
         return self.sqlite_template is None
 
 
-async def _load_corpus(settings: Settings, *, rebuild: bool) -> dict[str, IngestionReport]:
-    if rebuild:  # disposable Postgres test database: start from an empty schema
-        db = Database(settings.database_url)
-        try:
-            await db.init_schema()
-            async with db.engine.begin() as conn:
-                await conn.run_sync(Base.metadata.drop_all)
-        finally:
-            await db.dispose()
+async def _fingerprint(db: Database) -> CorpusFingerprint:
+    async with db.read_session() as session:
+        tenants = await session.execute(
+            select(TenantRecord.id, TenantRecord.config_hash).order_by(TenantRecord.id)
+        )
+        documents = await session.execute(
+            select(
+                Document.id,
+                Document.tenant_id,
+                Document.doc_id,
+                Document.sha256,
+                Document.status,
+                Document.title,
+                Document.doc_type,
+                Document.department,
+                Document.clearance_rank,
+                Document.effective_date,
+                Document.policy_family,
+                Document.version_label,
+            ).order_by(Document.id)
+        )
+        chunks = await session.execute(
+            select(
+                Chunk.id,
+                Chunk.document_pk,
+                Chunk.content_hash,
+                Chunk.department,
+                Chunk.clearance_rank,
+                Chunk.embedder,
+            ).order_by(Chunk.id)
+        )
+        return tuple(tuple(tuple(row) for row in result.all()) for result in (tenants, documents, chunks))
+
+
+async def _ingest_corpus(settings: Settings) -> dict[str, IngestionReport]:
     container = build_container(settings, tuning=TEST_TUNING)
     await container.startup()
     try:
@@ -91,6 +125,52 @@ async def _load_corpus(settings: Settings, *, rebuild: bool) -> dict[str, Ingest
     finally:
         await container.aclose()
     return reports
+
+
+async def _load_corpus(settings: Settings, *, rebuild: bool) -> dict[str, IngestionReport]:
+    if rebuild:  # disposable Postgres test database: start from an empty schema
+        db = Database(settings.database_url)
+        try:
+            await db.init_schema()
+            async with db.engine.begin() as conn:
+                await conn.run_sync(Base.metadata.drop_all)
+        finally:
+            await db.dispose()
+    return await _ingest_corpus(settings)
+
+
+async def _postgres_corpus(settings: Settings) -> tuple[dict[str, IngestionReport], CorpusFingerprint]:
+    reports = await _load_corpus(settings, rebuild=True)
+    db = Database(settings.database_url)
+    try:
+        return reports, await _fingerprint(db)
+    finally:
+        await db.dispose()
+
+
+async def _restore_corpus(settings: Settings, expected: CorpusFingerprint) -> None:
+    """Postgres tests share one database: undo whatever the previous test did to the indexed corpus."""
+    db = Database(settings.database_url)
+    try:
+        if await _fingerprint(db) == expected:
+            return
+        tenant_ids = [row[0] for row in expected[0]]
+        document_ids = [row[0] for row in expected[1]]
+        async with db.engine.begin() as conn:  # rows that tests added (chunks first: no reliance on cascades)
+            await conn.execute(delete(Chunk).where(Chunk.document_pk.not_in(document_ids)))
+            await conn.execute(delete(Document).where(Document.id.not_in(document_ids)))
+            await conn.execute(delete(TenantRecord).where(TenantRecord.id.not_in(tenant_ids)))
+    finally:
+        await db.dispose()
+    await _ingest_corpus(
+        settings
+    )  # changed / re-embedded documents: re-indexed from the unchanged source PDFs
+    db = Database(settings.database_url)
+    try:
+        if await _fingerprint(db) != expected:
+            raise RuntimeError("the shared Postgres test corpus could not be restored to its loaded state")
+    finally:
+        await db.dispose()
 
 
 @pytest.fixture(scope="session")
@@ -115,10 +195,10 @@ def base_settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
 def corpus(base_settings: Settings, tmp_path_factory: pytest.TempPathFactory) -> Corpus:
     postgres_url = os.environ.get(TEST_DATABASE_ENV)
     if postgres_url:
-        reports = run_sync(
-            _load_corpus(base_settings.model_copy(update={"database_url": postgres_url}), rebuild=True)
+        reports, fingerprint = run_sync(
+            _postgres_corpus(base_settings.model_copy(update={"database_url": postgres_url}))
         )
-        return Corpus(postgres_url, None, reports)
+        return Corpus(postgres_url, None, reports, fingerprint)
     template = tmp_path_factory.mktemp("corpus") / "template.db"
     url = f"sqlite+aiosqlite:///{template.as_posix()}"
     reports = run_sync(_load_corpus(base_settings.model_copy(update={"database_url": url}), rebuild=False))
@@ -126,7 +206,7 @@ def corpus(base_settings: Settings, tmp_path_factory: pytest.TempPathFactory) ->
 
 
 @pytest.fixture
-async def database_url(corpus: Corpus, tmp_path: Path) -> str:
+async def database_url(corpus: Corpus, base_settings: Settings, tmp_path: Path) -> str:
     if corpus.is_postgres:
         db = Database(corpus.database_url)
         try:
@@ -134,6 +214,9 @@ async def database_url(corpus: Corpus, tmp_path: Path) -> str:
                 await conn.execute(text(f"TRUNCATE {', '.join(MUTABLE_TABLES)} CASCADE"))
         finally:
             await db.dispose()
+        await _restore_corpus(
+            base_settings.model_copy(update={"database_url": corpus.database_url}), corpus.fingerprint
+        )
         return corpus.database_url
     assert corpus.sqlite_template is not None
     target = tmp_path / "opspilot.db"

@@ -13,10 +13,16 @@ Dense scoring only ever compares vectors from the active embedder (`Chunk.embedd
 mid-migration between embedders degrades to lexical recall for the stale rows instead of mixing vector spaces.
 Query embedding and reranking (which may run neural models) execute in a worker thread, off the event loop.
 
+The final top-k is diversified: a document gets at most `max_chunks_per_doc` slots while other authorized
+documents still have candidates (a soft cap - held-back chunks fill any slots left over), so one document
+stuffed with the query's keywords cannot crowd every other source out of the context window.
+
 Results are annotated with policy-version status (current / superseded / not yet effective) from
 document metadata, and every superseded clause that is retrieved is accompanied by the governing
 version of the same clause (back-fill), so stale policy text never reaches the model unlabeled or
-without the rule that replaced it.
+without the rule that replaced it. A versioned policy that ranks just below the cut while its version in
+effect is absent from the results - crowded out, e.g. by several keyword-stuffed documents - gets that
+version's best chunk back-filled too: a policy question is never answered without the governing policy.
 """
 
 from __future__ import annotations
@@ -24,24 +30,37 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import ColumnElement, Float, and_, cast, false, func, literal_column, select, text
+from sqlalchemy import (
+    ColumnElement,
+    Float,
+    Select,
+    TextClause,
+    and_,
+    cast,
+    false,
+    func,
+    literal_column,
+    select,
+    text,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from opspilot.core.auth import AccessScope
+from opspilot.core.config import DEFAULT_MAX_CHUNKS_PER_DOC
 from opspilot.core.db import Database
 from opspilot.core.models import EMBEDDING_DIM, Chunk, Document
 from opspilot.retrieval.bm25 import BM25
 from opspilot.retrieval.embeddings import Embedder, cosine
 from opspilot.retrieval.indexer import embedding_text
 from opspilot.retrieval.rerank import Reranker
-from opspilot.retrieval.tokenize import STOPWORDS, raw_tokens, tokenize
+from opspilot.retrieval.tokenize import STOPWORDS, identifier_parts, raw_tokens, tokenize
 
 RRF_K = 60
 CHANNELS = frozenset({"bm25", "dense"})
@@ -128,6 +147,49 @@ class SearchResult:
     version_notes: list[str] = field(default_factory=list)
     policy_conflict: bool = False
     superseded_retrieved: int = 0
+    # doc_id -> chunks that ranked inside the top-k but gave way to other documents under the per-document cap
+    held_back: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
+class _Ranking:
+    selected: list[RetrievedChunk]  # the diversified top-k
+    reserve: list[RetrievedChunk]  # the next top-k below the cut, under the same diversity rule
+    considered: int
+    held_back: dict[str, int]
+
+
+def diversify(
+    ranked: Sequence[RetrievedChunk], top_k: int, max_per_doc: int | None
+) -> tuple[list[RetrievedChunk], dict[str, int]]:
+    """The first `top_k` of `ranked`, rank order kept, with at most `max_per_doc` chunks from any one
+    document (`None` disables the cap).
+
+    The cap is soft: a chunk over the cap is held back, not dropped, and when the other documents run out of
+    candidates the best held-back chunks fill the remaining slots, so a query only one document can answer
+    still gets `top_k` chunks of it. What the cap takes away is the power of a single source - one
+    keyword-stuffed PDF - to push every other source out of the context window.
+
+    Returns the selection and, per document, how many of its chunks inside the uncapped top-k were held back.
+    """
+    window = list(ranked[:top_k])
+    if max_per_doc is None:
+        return window, {}
+    picked: list[RetrievedChunk] = []
+    held: list[RetrievedChunk] = []
+    per_doc: Counter[str] = Counter()
+    for chunk in ranked:
+        if len(picked) == top_k:
+            break
+        if per_doc[chunk.doc_id] < max_per_doc:
+            per_doc[chunk.doc_id] += 1
+            picked.append(chunk)
+        else:
+            held.append(chunk)
+    selected = picked + held[: top_k - len(picked)]
+    kept = {chunk.chunk_id for chunk in selected}
+    displaced = Counter(chunk.doc_id for chunk in window if chunk.chunk_id not in kept)
+    return selected, dict(sorted(displaced.items()))
 
 
 def _to_retrieved(row: Chunk) -> RetrievedChunk:
@@ -147,10 +209,81 @@ def _to_retrieved(row: Chunk) -> RetrievedChunk:
     )
 
 
-def tsquery_for(query: str) -> str | None:
-    """OR-query of plain alphanumeric terms (safe to pass to `to_tsquery`; Postgres stems them)."""
-    terms = sorted({t for t in raw_tokens(query) if t.isalnum() and t not in STOPWORDS})
-    return " | ".join(terms) if terms else None
+# The lexical document on Postgres is the same text the SQLite path feeds to BM25 (`embedding_text`: title,
+# section heading, content), so identifiers that live only in a heading (`TCK-4502 - ...`) are findable on
+# both backends. The separator is an inline literal, not a bound parameter: the expression must match the GIN
+# index (`ix_chunks_fts_doc` in core/db.py) for the planner to use it.
+FTS_CONFIG = "english"
+
+
+def fts_document() -> ColumnElement[Any]:
+    sep: ColumnElement[Any] = literal_column("' '")
+    english: ColumnElement[Any] = literal_column(f"'{FTS_CONFIG}'::regconfig")
+    return func.to_tsvector(
+        english, Chunk.doc_title.op("||")(sep).op("||")(Chunk.section).op("||")(sep).op("||")(Chunk.content)
+    )
+
+
+# pgvector >= 0.8: keep scanning the HNSW graph until enough rows pass the RBAC filter (filtered-ANN recall).
+HNSW_ITERATIVE_SCAN: TextClause = text("SET LOCAL hnsw.iterative_scan = relaxed_order")
+
+
+def dense_statement(
+    filters: Sequence[ColumnElement[bool]], query_vector: Sequence[float], embedder: str, limit: int
+) -> Select[Any]:
+    """Postgres dense candidates: cosine distance (`<=>`) over the authorized rows of one embedding space."""
+    distance = Chunk.embedding.op("<=>", return_type=Float)(cast(list(query_vector), Vector(EMBEDDING_DIM)))
+    return select(Chunk.id).where(*filters, Chunk.embedder == embedder).order_by(distance).limit(limit)
+
+
+@dataclass(frozen=True)
+class LexicalQuery:
+    """What the Postgres lexical channel matches: plain words for `to_tsquery`, OR-ed (Postgres stems them), and
+    compound identifiers (`TCK-4502`, `VINV-3307`, `ledger-service`) for `phraseto_tsquery`, so that Postgres' own
+    parser splits them exactly as `to_tsvector` did at index time - it reads `TCK-4502` as the word `tck`
+    followed by the signed integer `-4502`, which no hand-built term reproduces."""
+
+    terms: str | None
+    identifiers: tuple[str, ...] = ()
+
+
+def lexical_query(query: str) -> LexicalQuery | None:
+    """`None` when nothing searchable is left (stopwords only): no lexical channel rather than an empty query.
+    Terms are single alphanumeric words, so user text can never inject tsquery operators through `to_tsquery`;
+    identifiers travel as bound parameters to `phraseto_tsquery`, which reads its input as plain text."""
+    words: set[str] = set()
+    identifiers: set[str] = set()
+    for token in raw_tokens(query):
+        if token.isalnum():
+            if token not in STOPWORDS:
+                words.add(token)
+        elif any(part.isalnum() and part not in STOPWORDS for part in identifier_parts(token)):
+            identifiers.add(token)
+    if not words and not identifiers:
+        return None
+    return LexicalQuery(" | ".join(sorted(words)) or None, tuple(sorted(identifiers)))
+
+
+def ts_query(query: LexicalQuery) -> ColumnElement[Any]:
+    english: ColumnElement[Any] = literal_column(f"'{FTS_CONFIG}'::regconfig")
+    parts: list[ColumnElement[Any]] = [func.to_tsquery(english, query.terms)] if query.terms else []
+    parts += [func.phraseto_tsquery(english, identifier) for identifier in query.identifiers]
+    combined = parts[0]
+    for part in parts[1:]:
+        combined = combined.op("||")(part)  # tsquery || tsquery: OR
+    return combined
+
+
+def lexical_statement(filters: Sequence[ColumnElement[bool]], query: LexicalQuery, limit: int) -> Select[Any]:
+    """Postgres lexical candidates: full-text match over `fts_document()`, ranked by `ts_rank_cd`."""
+    document = fts_document()
+    tsq = ts_query(query)
+    return (
+        select(Chunk.id)
+        .where(*filters, document.op("@@")(tsq))
+        .order_by(func.ts_rank_cd(document, tsq).desc())
+        .limit(limit)
+    )
 
 
 class HybridRetriever:
@@ -211,11 +344,15 @@ class HybridRetriever:
         as_of: date | None = None,
         pin_identifiers: Sequence[str] = (),
         backfill_versions: bool = True,
+        max_chunks_per_doc: int | None = DEFAULT_MAX_CHUNKS_PER_DOC,
     ) -> SearchResult:
         """Hybrid search inside `scope`. `pin_identifiers` (exact record ids such as an invoice number
         or service name taken from the plan) additionally pull in every authorized chunk whose document
         title or section heading names that identifier - reconciliation needs the whole invoice, not the
-        top-k fragments of it."""
+        top-k fragments of it. Pinned chunks are exempt from the diversity cap `max_chunks_per_doc` (see
+        `diversify`; `None` disables it)."""
+        if max_chunks_per_doc is not None and max_chunks_per_doc < 1:
+            raise ValueError(f"max_chunks_per_doc must be >= 1 or None, got {max_chunks_per_doc}")
         started = time.perf_counter()
         cleaned = [q.strip() for q in queries if q and q.strip()]
         if not cleaned or not scope.departments:
@@ -223,25 +360,44 @@ class HybridRetriever:
         # Embedded before the session opens: no transaction stays open across model inference.
         vectors = await self._query_vectors(cleaned)
         async with self._db.read_session() as session:
-            ranked, considered = await self._ranked(session, scope, cleaned, vectors, top_k, doc_types, None)
+            ranking = await self._ranked(
+                session,
+                scope,
+                cleaned,
+                vectors,
+                top_k,
+                doc_types,
+                None,
+                max_per_doc=max_chunks_per_doc,
+            )
             pinned = await self._pinned(session, scope, pin_identifiers, doc_types)
             pinned_ids = {chunk.chunk_id for chunk in pinned}
-            chunks = pinned + [chunk for chunk in ranked if chunk.chunk_id not in pinned_ids]
-            notes, conflict, current = await self._annotate_versions(session, scope, chunks, as_of)
+            chunks = pinned + [chunk for chunk in ranking.selected if chunk.chunk_id not in pinned_ids]
+            reserve = [chunk for chunk in ranking.reserve if chunk.chunk_id not in pinned_ids]
+            notes, conflict, current = await self._annotate_versions(
+                session,
+                scope,
+                chunks,
+                as_of,
+                also_resolve={c.policy_family for c in reserve if c.policy_family}
+                if backfill_versions
+                else (),
+            )
             if backfill_versions:
                 chunks = await self._backfill_current_versions(
-                    session, scope, cleaned, vectors, chunks, current, notes
+                    session, scope, cleaned, vectors, chunks, current, notes, reserve
                 )
         superseded = sum(1 for chunk in chunks if chunk.version_status == "superseded")
         return SearchResult(
             chunks=chunks,
             queries=cleaned,
             backend=self.backend,
-            candidates_considered=considered,
+            candidates_considered=ranking.considered,
             latency_ms=(time.perf_counter() - started) * 1000,
             version_notes=notes,
             policy_conflict=conflict,
             superseded_retrieved=superseded,
+            held_back=ranking.held_back,
         )
 
     async def fetch_chunks(self, scope: AccessScope, chunk_ids: Sequence[str]) -> list[RetrievedChunk]:
@@ -313,7 +469,9 @@ class HybridRetriever:
         top_k: int,
         doc_types: Sequence[str] | None,
         doc_ids: Sequence[str] | None,
-    ) -> tuple[list[RetrievedChunk], int]:
+        *,
+        max_per_doc: int | None = None,
+    ) -> _Ranking:
         filters: list[ColumnElement[bool]] = [rbac_predicate(scope)]
         if doc_types:
             filters.append(Chunk.doc_type.in_(list(doc_types)))
@@ -330,7 +488,7 @@ class HybridRetriever:
                 fused[chunk_id] += 1.0 / (self._rrf_k + position)
                 ranks[chunk_id].setdefault(list_name, position)
         if not fused:
-            return [], considered
+            return _Ranking([], [], considered, {})
         pool_ids = sorted(fused, key=lambda cid: -fused[cid])[: self._pool]
         if self._db.is_postgres:
             loaded = (
@@ -350,7 +508,10 @@ class HybridRetriever:
             candidates.append(item)
         if self._reranker is not None and candidates:
             candidates = await asyncio.to_thread(self._reranker.rerank, " ".join(queries), candidates)
-        return candidates[:top_k], considered
+        selected, held_back = diversify(candidates, top_k, max_per_doc)
+        # Same rule over twice the window: its first top_k is exactly `selected` (picks are made in rank order).
+        extended, _ = diversify(candidates, 2 * top_k, max_per_doc)
+        return _Ranking(selected, extended[top_k:], considered, held_back)
 
     def _tokens(self, row: Chunk) -> list[str]:
         key = (row.id, row.content_hash)
@@ -393,41 +554,38 @@ class HybridRetriever:
         queries: Sequence[str],
         vectors: Sequence[list[float]],
     ) -> tuple[dict[str, list[str]], int]:
-        await session.execute(text("SET LOCAL hnsw.iterative_scan = relaxed_order"))
+        await session.execute(HNSW_ITERATIVE_SCAN)
         considered = int(
             (await session.execute(select(func.count()).select_from(Chunk).where(*filters))).scalar_one()
         )
-        english: ColumnElement[Any] = literal_column("'english'::regconfig")
-        document = func.to_tsvector(english, Chunk.content)
         lists: dict[str, list[str]] = {}
         for index, query_vector in enumerate(vectors):
-            distance = Chunk.embedding.op("<=>", return_type=Float)(cast(query_vector, Vector(EMBEDDING_DIM)))
-            dense_rows = await session.execute(
-                select(Chunk.id)
-                .where(*filters, Chunk.embedder == self._embedder.name)
-                .order_by(distance)
-                .limit(self._pool)
+            rows = await session.execute(
+                dense_statement(filters, query_vector, self._embedder.name, self._pool)
             )
-            lists[f"dense:{index}"] = [row[0] for row in dense_rows]
+            lists[f"dense:{index}"] = [row[0] for row in rows]
         for index, query in enumerate(queries):
-            tsq = tsquery_for(query) if "bm25" in self._channels else None
-            if tsq:
-                ts_query = func.to_tsquery(english, tsq)
-                lexical_rows = await session.execute(
-                    select(Chunk.id)
-                    .where(*filters, document.op("@@")(ts_query))
-                    .order_by(func.ts_rank_cd(document, ts_query).desc())
-                    .limit(self._pool)
-                )
-                lists[f"bm25:{index}"] = [row[0] for row in lexical_rows]
+            lexical = lexical_query(query) if "bm25" in self._channels else None
+            if lexical is not None:
+                rows = await session.execute(lexical_statement(filters, lexical, self._pool))
+                lists[f"bm25:{index}"] = [row[0] for row in rows]
         return lists, considered
 
     # ---- policy versions ------------------------------------------------------------------------------
     async def _annotate_versions(
-        self, session: AsyncSession, scope: AccessScope, chunks: list[RetrievedChunk], as_of: date | None
+        self,
+        session: AsyncSession,
+        scope: AccessScope,
+        chunks: list[RetrievedChunk],
+        as_of: date | None,
+        *,
+        also_resolve: Collection[str] = (),
     ) -> tuple[list[str], bool, dict[str, str]]:
-        """Label each versioned chunk; returns (notes, unresolved_conflict, current doc per family)."""
-        families = sorted({chunk.policy_family for chunk in chunks if chunk.policy_family})
+        """Label each versioned chunk; returns (notes, unresolved_conflict, current doc per family).
+        `also_resolve` adds families whose version in effect is wanted without any of their chunks in `chunks`."""
+        families = sorted(
+            {chunk.policy_family for chunk in chunks if chunk.policy_family} | set(also_resolve)
+        )
         if not families:
             return [], False, {}
         rows = (
@@ -490,10 +648,16 @@ class HybridRetriever:
         chunks: list[RetrievedChunk],
         current_by_family: dict[str, str],
         notes: list[str],
+        reserve: Sequence[RetrievedChunk] = (),
     ) -> list[RetrievedChunk]:
         """Superseded text never travels alone: for every superseded chunk, add the governing
         version's chunk for the *same clause* (matched on the section heading without its numbering),
-        so the model always sees the rule that actually applies next to the one it replaced."""
+        so the model always sees the rule that actually applies next to the one it replaced.
+
+        And a policy is never crowded out: a versioned family with a chunk in `reserve` (the next top-k
+        below the cut) whose version in effect has no chunk in the results gets that version's best-ranked
+        chunk added - the model never answers from text that outranked the policy (say, several third-party
+        documents stuffed with its keywords) without the policy itself."""
         present_clauses = {(chunk.doc_id, section_key(chunk.section)) for chunk in chunks}
         wanted: dict[str, set[str]] = defaultdict(set)
         for chunk in chunks:
@@ -504,7 +668,9 @@ class HybridRetriever:
             if current is not None and key and (current, key) not in present_clauses:
                 wanted[current].add(key)
         if not wanted:
-            return chunks
+            return chunks + await self._backfill_crowded_out(
+                session, scope, queries, vectors, chunks, current_by_family, notes, reserve
+            )
         rows = (
             (
                 await session.execute(
@@ -535,7 +701,7 @@ class HybridRetriever:
         present_docs = {chunk.doc_id for chunk in chunks}
         missing_docs = [doc_id for doc_id in unmatched if doc_id not in present_docs]
         if missing_docs:  # no clause-level counterpart (e.g. restructured policy): best-ranked chunks instead
-            extra, _ = await self._ranked(session, scope, queries, vectors, 2, None, missing_docs)
+            extra = (await self._ranked(session, scope, queries, vectors, 2, None, missing_docs)).selected
             for item in extra:
                 if item.chunk_id not in known:
                     item.version_status = "current"
@@ -543,4 +709,42 @@ class HybridRetriever:
         if added:
             clauses = sorted({f"{item.doc_id}:{item.section}" for item in added})
             notes.append(f"back-filled governing clause(s) {', '.join(clauses)} alongside superseded text")
-        return chunks + added
+        chunks = chunks + added
+        return chunks + await self._backfill_crowded_out(
+            session, scope, queries, vectors, chunks, current_by_family, notes, reserve
+        )
+
+    async def _backfill_crowded_out(
+        self,
+        session: AsyncSession,
+        scope: AccessScope,
+        queries: Sequence[str],
+        vectors: Sequence[list[float]],
+        chunks: list[RetrievedChunk],
+        current_by_family: dict[str, str],
+        notes: list[str],
+        reserve: Sequence[RetrievedChunk],
+    ) -> list[RetrievedChunk]:
+        present_docs = {chunk.doc_id for chunk in chunks}
+        known = {chunk.chunk_id for chunk in chunks}
+        added: list[RetrievedChunk] = []
+        for family in sorted({chunk.policy_family for chunk in reserve if chunk.policy_family}):
+            current = current_by_family.get(family)
+            if current is None or current in present_docs:
+                continue
+            best = next((chunk for chunk in reserve if chunk.doc_id == current), None)
+            if best is None:  # only an older version ranked below the cut: the current one's best chunk
+                best = next(
+                    iter((await self._ranked(session, scope, queries, vectors, 1, None, [current])).selected),
+                    None,
+                )
+            if best is None or best.chunk_id in known:
+                continue
+            best.version_status = "current"
+            best.superseded_by = None
+            added.append(best)
+            present_docs.add(current)
+            notes.append(
+                f"{family}: back-filled {current}:{best.section} - the version in effect ranked below the cut"
+            )
+        return added

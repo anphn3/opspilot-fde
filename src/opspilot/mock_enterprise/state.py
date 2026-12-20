@@ -17,7 +17,7 @@ FaultKind = Literal["error_500", "timeout", "commit_then_500", "commit_then_time
 
 class FaultRule(BaseModel):
     tenant_id: str | None = None
-    system: Literal["erp", "itsm", "slack"] | None = None
+    system: Literal["erp", "itsm", "ehr", "slack"] | None = None
     method: str | None = None
     path_pattern: str = ".*"
     kind: FaultKind
@@ -41,6 +41,7 @@ def _empty_tenant(tenant_id: str) -> dict[str, Any]:
         "settings": {"honor_idempotency_keys": False},
         "erp": {"invoices": {}, "orders": {}, "purchase_orders": {}, "refunds": [], "discrepancies": []},
         "itsm": {"services": {}, "tickets": {}, "operations": [], "incidents": [], "triage": []},
+        "ehr": {"encounters": {}, "coverage": {}, "prior_auths": []},
         "slack": {"messages": []},
     }
 
@@ -114,6 +115,7 @@ class MockEnterpriseState:
             "operations": state["itsm"]["operations"],
             "incidents": state["itsm"]["incidents"],
             "triage": state["itsm"]["triage"],
+            "prior_auths": state["ehr"]["prior_auths"],
             "slack_messages": state["slack"]["messages"],
             "requests": [r for r in self.requests if r.get("tenant_id") == tenant_id],
         }

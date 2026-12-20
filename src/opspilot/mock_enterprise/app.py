@@ -1,4 +1,4 @@
-"""FastAPI routes for the mock ERP / ITSM / Slack systems and their admin (reset, faults, ledger)."""
+"""FastAPI routes for the mock ERP / ITSM / EHR / Slack systems and their admin (reset, faults, ledger)."""
 
 from __future__ import annotations
 
@@ -53,6 +53,15 @@ class IncidentBody(BaseModel):
 class TriageBody(BaseModel):
     severity: int
     queue: str
+    note: str = ""
+    reference: str | None = None
+
+
+class PriorAuthBody(BaseModel):
+    encounter_id: str
+    member_id: str
+    procedure_code: str
+    amount: float
     note: str = ""
     reference: str | None = None
 
@@ -372,6 +381,92 @@ def build_mock_router(state: MockEnterpriseState) -> APIRouter:
             r
             for r in state.tenant(tenant_id)["itsm"][collection]
             if reference is None or r.get("reference") == reference
+        ]
+        return JSONResponse({"items": items})
+
+    # ---- EHR / payer ----------------------------------------------------------------------------------------
+    @router.get("/ehr/{tenant_id}/encounters/{encounter_id}")
+    async def get_encounter(tenant_id: str, encounter_id: str, request: Request) -> JSONResponse:
+        rule = await before(request, tenant_id, "ehr")
+        if (failure := failed_before_commit(rule)) is not None:
+            return failure
+        encounter = state.tenant(tenant_id)["ehr"]["encounters"].get(encounter_id)
+        return JSONResponse(encounter) if encounter else _error(404, f"encounter {encounter_id} not found")
+
+    @router.get("/ehr/{tenant_id}/members/{member_id}/coverage")
+    async def get_coverage(tenant_id: str, member_id: str, request: Request) -> JSONResponse:
+        rule = await before(request, tenant_id, "ehr")
+        if (failure := failed_before_commit(rule)) is not None:
+            return failure
+        coverage = state.tenant(tenant_id)["ehr"]["coverage"].get(member_id)
+        return (
+            JSONResponse(coverage) if coverage else _error(404, f"no coverage on file for member {member_id}")
+        )
+
+    @router.post("/ehr/{tenant_id}/prior-auths")
+    async def create_prior_auth(
+        tenant_id: str,
+        body: PriorAuthBody,
+        request: Request,
+        idempotency_key: str | None = Header(default=None),
+    ) -> JSONResponse:
+        rule = await before(request, tenant_id, "ehr", idempotency_key)
+        if (failure := failed_before_commit(rule)) is not None:
+            return failure
+        tenant = state.tenant(tenant_id)
+        ehr = tenant["ehr"]
+        if tenant["settings"].get("honor_idempotency_keys") and idempotency_key:
+            existing = next(
+                (a for a in ehr["prior_auths"] if a.get("idempotency_key") == idempotency_key), None
+            )
+            if existing is not None:
+                return JSONResponse(existing)
+        # The system of record's own integrity checks, independent of any caller-side policy.
+        encounter = ehr["encounters"].get(body.encounter_id)
+        if encounter is None:
+            return _error(404, f"encounter {body.encounter_id} not found")
+        if body.member_id != encounter["member_id"]:
+            return _error(409, "member_mismatch")
+        if body.procedure_code != encounter["procedure_code"]:
+            return _error(409, "procedure_mismatch")
+        coverage = ehr["coverage"].get(body.member_id) or {}
+        covered = (
+            coverage.get("status") == "active"
+            and body.procedure_code in coverage.get("covered_procedures", [])
+            and body.procedure_code not in coverage.get("excluded_procedures", [])
+        )
+        if not covered:
+            return _error(422, "procedure_not_covered")
+        estimated = float(encounter["estimated_cost"])
+        if body.amount <= 0 or body.amount > estimated + 0.005:
+            return _error(422, "exceeds_estimated_cost", estimated_cost=estimated)
+        authorization = {
+            "authorization_id": state.next_id("PA"),
+            "encounter_id": body.encounter_id,
+            "member_id": body.member_id,
+            "procedure_code": body.procedure_code,
+            "amount": round(body.amount, 2),
+            "note": body.note,
+            "status": "approved",
+            "reference": body.reference,
+            "idempotency_key": idempotency_key,
+            "created_at": state.now(),
+        }
+        ehr["prior_auths"].append(authorization)
+        encounter["status"] = "authorized"
+        return await respond(rule, authorization, 201)
+
+    @router.get("/ehr/{tenant_id}/prior-auths")
+    async def list_prior_auths(
+        tenant_id: str, request: Request, reference: str | None = None
+    ) -> JSONResponse:
+        rule = await before(request, tenant_id, "ehr")
+        if (failure := failed_before_commit(rule)) is not None:
+            return failure
+        items = [
+            a
+            for a in state.tenant(tenant_id)["ehr"]["prior_auths"]
+            if reference is None or a.get("reference") == reference
         ]
         return JSONResponse({"items": items})
 

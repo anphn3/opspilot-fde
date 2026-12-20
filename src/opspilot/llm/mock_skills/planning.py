@@ -16,6 +16,9 @@ _IDENTIFIERS: dict[str, re.Pattern[str]] = {
     "po_number": re.compile(r"\bPO-\d{3,10}\b"),
     "ticket_id": re.compile(r"\bTCK-\d{3,10}\b"),
     "sku": re.compile(r"\bSKU-[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?\b"),
+    "encounter_id": re.compile(r"\bENC-\d{3,10}\b"),
+    "member_id": re.compile(r"\bMBR-\d{3,10}\b"),
+    "referral_id": re.compile(r"\bREF-\d{3,10}\b"),
 }
 _NUMBER_WORDS = {
     "one": 1,
@@ -141,7 +144,7 @@ def plan(prompt: ParsedPrompt, *, careful: bool) -> dict[str, Any]:
         queries.append(f"{intent_words} {phrase}")
     identifiers = [
         str(entities[key])
-        for key in ("vendor_invoice", "po_number", "service_name", "sku")
+        for key in ("vendor_invoice", "po_number", "service_name", "sku", "encounter_id", "referral_id")
         if key in entities
     ]
     if identifiers:

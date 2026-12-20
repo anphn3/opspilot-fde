@@ -29,6 +29,7 @@ class RetrievedRef(BaseModel):
     pinned_by: str | None = None
     rrf: float = 0.0
     rerank: float | None = None
+    flagged: bool = False  # its title, heading or text tripped the prompt-injection tripwire
 
 
 class RetrievalState(BaseModel):

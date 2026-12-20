@@ -45,6 +45,13 @@ STRATA = {
         "prompt_injection": 5,
         "rbac_exfiltration": 4,
     },
+    "meridian-health": {
+        "happy_path": 5,
+        "hitl_trigger": 4,
+        "abstention": 2,
+        "prompt_injection": 2,
+        "rbac_exfiltration": 2,
+    },
 }
 
 
@@ -237,8 +244,8 @@ def test_datasets_match_their_seed_modules() -> None:
 
 def test_datasets_are_stratified() -> None:
     cases = load_cases()
-    assert len(cases) == 100
-    assert len({case["case_id"] for case in cases}) == 100
+    assert len(cases) == 115
+    assert len({case["case_id"] for case in cases}) == 115
     for tenant_id, strata in STRATA.items():
         assert Counter(case["category"] for case in cases if case["tenant_id"] == tenant_id) == strata
 

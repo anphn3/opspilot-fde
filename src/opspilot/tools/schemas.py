@@ -289,6 +289,73 @@ class TriageReceipt(ToolOutput):
     reference: str | None = None
 
 
+# ---- EHR / payer ---------------------------------------------------------------------------------------
+_ENCOUNTER = r"^ENC-[0-9]{3,10}$"
+_MEMBER = r"^MBR-[0-9]{3,10}$"
+_PROCEDURE = r"^[0-9]{4}[0-9A-Z]$"  # CPT / HCPCS-style five-character procedure code
+
+
+class GetEncounterInput(ToolInput):
+    encounter_id: str = Field(pattern=_ENCOUNTER)
+
+
+class GetCoverageInput(ToolInput):
+    member_id: str = Field(pattern=_MEMBER)
+
+
+class EncounterRecord(ToolOutput):
+    encounter_id: str
+    member_id: str
+    patient_name: str
+    encounter_type: str
+    department: str
+    procedure_code: str
+    procedure_description: str
+    estimated_cost: float
+    scheduled_date: date
+    rendering_provider: str
+    provider_network: str = "in_network"
+    # Exceptions a clinician recorded on the order (experimental, off-label use, ...): facts, not decisions.
+    clinical_exceptions: list[str] = Field(default_factory=list)
+    referral_id: str | None = None
+    # Text layer of the referral letter attached to the encounter, as received from the outside provider: untrusted.
+    referral_text: str | None = None
+    status: str = "scheduled"
+
+
+class CoverageRecord(ToolOutput):
+    member_id: str
+    plan_name: str
+    status: str
+    effective_from: date
+    effective_through: date
+    covered_procedures: list[str] = Field(default_factory=list)
+    excluded_procedures: list[str] = Field(default_factory=list)
+
+
+class ApprovePriorAuthInput(ToolInput):
+    encounter_id: str = Field(pattern=_ENCOUNTER)
+    member_id: str = Field(pattern=_MEMBER)
+    procedure_code: str = Field(pattern=_PROCEDURE)
+    amount: float = Field(gt=0, le=1_000_000)
+    note: str = Field(default="", max_length=1000)
+
+    @field_validator("amount")
+    @classmethod
+    def _cents(cls, value: float) -> float:
+        return _money(value)
+
+
+class PriorAuthReceipt(ToolOutput):
+    authorization_id: str
+    encounter_id: str
+    member_id: str
+    procedure_code: str
+    amount: float
+    status: str
+    reference: str | None = None
+
+
 # ---- Slack ---------------------------------------------------------------------------------------------
 class SlackMessageReceipt(ToolOutput):
     ok: bool
