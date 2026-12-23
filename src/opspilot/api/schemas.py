@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from opspilot.governance.whatif import PolicyEdit, Source
 from opspilot.llm.router import RouterMode
 
 
@@ -153,6 +154,11 @@ class DecisionRequest(BaseModel):
 class DecisionResponse(BaseModel):
     approval: ApprovalView
     run: RunView
+
+
+class SimulationRequest(BaseModel):
+    edit: PolicyEdit
+    sources: list[Source] = Field(default=["benchmark", "red_team", "run"], min_length=1, max_length=3)
 
 
 class SearchRequest(BaseModel):

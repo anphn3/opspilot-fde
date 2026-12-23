@@ -10,7 +10,8 @@
         --max-budget-usd 0.50 --stem live_rerun
 
 Writes evals/reports/latest_benchmark.{md,json} (compare) or evals/reports/eval_<mode>.{md,json}, plus
-per-case results (.cases.jsonl). Exits non-zero when a quality/security gate fails, so CI can block
+per-case results (.cases.jsonl). The full comparison also refreshes evals/reports/policy_replay.json, the recorded
+decisions that the policy simulator replays. Exits non-zero when a quality/security gate fails, so CI can block
 regressions.
 """
 
@@ -31,6 +32,7 @@ from typing import Any
 from evals.generate_datasets import load_cases
 from evals.harness import ARMS, ArmSpec, CaseResult, EvalHarness
 from evals.metrics import mcnemar_exact, percentile, precision_recall_f1, rate, wilson_ci
+from opspilot.governance.replay import SNAPSHOT_NAME, snapshot
 from opspilot.llm.budget import MeteredLLMClient, SpendEntry, SpendLedger
 from opspilot.services import Container
 from opspilot.settings import PROJECT_ROOT, Settings, get_settings
@@ -526,6 +528,11 @@ async def run(
                     f"[eval] {name}: {sum(r.passed for r in items)}/{len(items)} passed "
                     f"[cumulative spend ${total_spent:.4f}]"
                 )
+        decisions = [
+            item
+            for name in ("routed", "redteam")
+            for item in await harness.policy_decisions(results.get(name, []), ARMS[name])
+        ]
     finally:
         provider = harness.c.router.provider
         spend = spend_report(harness.meter) if harness.meter is not None else None
@@ -564,13 +571,14 @@ async def run(
         },
         "wall_time_s": time.perf_counter() - started,
         "results": {name: [r.to_dict() for r in items] for name, items in results.items()},
+        "policy_decisions": decisions,
     }
 
 
 def write_reports(report: dict[str, Any], out_dir: Path, stem: str) -> tuple[Path, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     json_path, md_path = out_dir / f"{stem}.json", out_dir / f"{stem}.md"
-    slim = {key: value for key, value in report.items() if key != "results"}
+    slim = {key: value for key, value in report.items() if key not in ("results", "policy_decisions")}
     json_path.write_text(json.dumps(slim, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")
     md_path.write_text(render_markdown(report), encoding="utf-8")
     cases_path = out_dir / f"{stem}.cases.jsonl"
@@ -582,6 +590,11 @@ def write_reports(report: dict[str, Any], out_dir: Path, stem: str) -> tuple[Pat
         ),
         encoding="utf-8",
     )
+    if {"routed", "redteam"} <= set(report["arms"]):
+        origin = {"generated_by": "python -m evals.run_eval --compare", "cases": report["cases"]}
+        (out_dir / SNAPSHOT_NAME).write_text(
+            snapshot(report["policy_decisions"], origin), encoding="utf-8", newline="\n"
+        )
     return json_path, md_path
 
 

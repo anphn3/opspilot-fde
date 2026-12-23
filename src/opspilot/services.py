@@ -22,6 +22,7 @@ from opspilot.core.config import TenantRegistry
 from opspilot.core.db import Database
 from opspilot.core.pii import PIIRedactor, PIIVault
 from opspilot.core.policy import PolicyEngine
+from opspilot.governance.simulator import PolicySimulator
 from opspilot.llm.base import LLMClient
 from opspilot.llm.catalog import ModelCatalog
 from opspilot.llm.factory import guarded_client, provider_client
@@ -70,6 +71,7 @@ class Container:
     hooks: FaultHooks
     engine: AgentEngine
     approvals: ApprovalService
+    simulator: PolicySimulator
     tokens: TokenService
 
     async def startup(self) -> None:
@@ -173,5 +175,6 @@ def build_container(
         hooks=hooks,
         engine=engine,
         approvals=ApprovalService(engine),
+        simulator=PolicySimulator(engine, settings),
         tokens=TokenService(settings.auth_secret.get_secret_value(), settings.token_ttl_minutes),
     )

@@ -51,6 +51,7 @@ from sqlalchemy import (
     false,
     func,
     literal_column,
+    or_,
     select,
     text,
 )
@@ -448,6 +449,26 @@ class HybridRetriever:
             )
         by_id = {row.id: _to_retrieved(row) for row in rows}
         return [by_id[chunk_id] for chunk_id in chunk_ids if chunk_id in by_id]
+
+    async def policy_clauses_containing(
+        self, scope: AccessScope, phrases: Sequence[str], as_of: date
+    ) -> list[RetrievedChunk]:
+        """Clauses of the policy versions in effect that contain one of `phrases` literally, in reading order."""
+        if not phrases or not scope.departments:
+            return []
+        async with self._db.read_session() as session:
+            rows = await session.execute(
+                select(Chunk)
+                .where(
+                    rbac_predicate(scope),
+                    Chunk.policy_family.is_not(None),
+                    or_(*(Chunk.content.contains(phrase, autoescape=True) for phrase in phrases)),
+                )
+                .order_by(Chunk.doc_id, Chunk.chunk_index)
+            )
+            chunks = [_to_retrieved(row) for row in rows.scalars().all()]
+            await self._annotate_versions(session, scope, chunks, as_of)
+        return [chunk for chunk in chunks if chunk.version_status == "current"]
 
     async def _pinned(
         self,

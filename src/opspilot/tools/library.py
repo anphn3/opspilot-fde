@@ -31,6 +31,8 @@ class ToolSpec:
     # GET endpoint listing records created with a given `reference` (the idempotency key). Used to
     # reconcile ambiguous outcomes (timeout after commit) before any retry of a side effect.
     reconcile_path: str | None = None
+    # The argument that says how much money this action commits. None: it moves no money.
+    commits_amount: str | None = None
 
     @property
     def path_params(self) -> tuple[str, ...]:
@@ -90,6 +92,7 @@ _TOOLS: tuple[ToolSpec, ...] = (
         path="/refunds",
         side_effect=True,
         reconcile_path="/refunds",
+        commits_amount="amount",
     ),
     ToolSpec(
         name="flag_discrepancy",
@@ -194,6 +197,7 @@ _TOOLS: tuple[ToolSpec, ...] = (
         path="/prior-auths",
         side_effect=True,
         reconcile_path="/prior-auths",
+        commits_amount="amount",
     ),
 )
 

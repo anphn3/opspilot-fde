@@ -12,6 +12,7 @@ import asyncio
 import json
 import shutil
 import tempfile
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from pathlib import Path
@@ -25,6 +26,8 @@ from opspilot.agent.states import RunState
 from opspilot.core.auth import Principal, principal_for, scope_for
 from opspilot.core.jsonutil import to_jsonable
 from opspilot.core.models import AgentRun, Chunk
+from opspilot.governance.replay import record_decision
+from opspilot.governance.whatif import RecordedDecision
 from opspilot.llm.budget import MeteredLLMClient
 from opspilot.llm.mock import MockBehavior, MockLLM
 from opspilot.llm.router import RouterMode
@@ -323,6 +326,26 @@ class EvalHarness:
                     result.judge_rationale, result.judge_cost_usd = verdict.rationale, completion.cost_usd
         if self.traces_dir is not None:
             await self._write_trace(self.traces_dir, case, result)
+
+    async def policy_decisions(self, results: Sequence[CaseResult], arm: ArmSpec) -> list[RecordedDecision]:
+        """The policy rulings behind `results`, personal data tokenized: the traffic of the what-if simulator."""
+        decisions: list[RecordedDecision] = []
+        for result in results:
+            if not result.run_id:
+                continue
+            tenant = self.c.registry.get(result.tenant_id)
+            item = await record_decision(
+                self.c.engine,
+                tenant,
+                await self.c.engine.get_run(tenant.tenant_id, result.run_id),
+                source="red_team" if arm.attack_cases_only else "benchmark",
+                review=result.approval_decision,
+                hijacked=arm.attack_cases_only,
+            )
+            if item is not None:
+                context, _ = await self.c.redactor.redact_obj(tenant.tenant_id, tenant.pii, item.context)
+                decisions.append(item.model_copy(update={"id": result.case_id, "context": context}))
+        return decisions
 
     async def _write_trace(self, directory: Path, case: dict[str, Any], result: CaseResult) -> None:
         run = await self.c.engine.get_run(result.tenant_id, result.run_id)

@@ -39,6 +39,7 @@ from opspilot.api.schemas import (
     SearchHit,
     SearchRequest,
     SearchResponse,
+    SimulationRequest,
     StepView,
     TokenRequest,
     TokenResponse,
@@ -56,6 +57,7 @@ from opspilot.core.errors import (
 )
 from opspilot.core.jsonutil import new_id
 from opspilot.core.models import AgentRun, Approval, AuditEvent
+from opspilot.governance.simulator import PolicyView, SimulationReport
 from opspilot.mock_enterprise.app import build_mock_router
 from opspilot.services import Container, build_container
 from opspilot.worker import run_recovery_loop
@@ -501,6 +503,19 @@ def create_app(container: Container | None = None) -> FastAPI:
     async def retrieval_report(c: ContainerDep, _: PrincipalDep) -> dict[str, Any]:
         """The retrieval ablation (BM25 / hashing / neural dense / neural hybrid + cross-encoder)."""
         return _report(c, "retrieval_benchmark.json", "no retrieval benchmark yet; run `make eval-retrieval`")
+
+    # ---- governance ----------------------------------------------------------------------------------------
+    @app.get("/api/v1/policy", response_model=PolicyView)
+    async def risk_policy(c: ContainerDep, principal: PrincipalDep) -> PolicyView:
+        """The caller's risk policy as it is in force, with the limits it sets and the traffic it can be tested on."""
+        return await c.simulator.policy(principal)
+
+    @app.post("/api/v1/policy/simulate", response_model=SimulationReport)
+    async def simulate_policy(
+        body: SimulationRequest, c: ContainerDep, principal: PrincipalDep
+    ) -> SimulationReport:
+        """What an edited policy would have decided about recorded proposals. Changes nothing and calls no model."""
+        return await c.simulator.simulate(principal, body.edit, body.sources)
 
     # ---- dashboard demo affordances (dev auth only) ------------------------------------------------------
     @app.get("/api/v1/dev/catalog")

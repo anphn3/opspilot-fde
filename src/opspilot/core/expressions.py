@@ -278,6 +278,60 @@ class _Evaluator:
         return value
 
 
+@dataclass(frozen=True)
+class NumericLimit:
+    """A field compared with a number: `args.amount > 100` holds the limit 100 on `args.amount`."""
+
+    path: str
+    op: str
+    value: float
+    start: int  # where the number stands in the source
+    end: int
+
+
+_OP_TEXT: dict[type[ast.cmpop], str] = {
+    ast.Lt: "<",
+    ast.LtE: "<=",
+    ast.Gt: ">",
+    ast.GtE: ">=",
+    ast.Eq: "==",
+    ast.NotEq: "!=",
+}
+
+
+def numeric_limits(source: str, allowed_roots: Iterable[str]) -> list[NumericLimit]:
+    """Every `<field> <op> <number>` in an expression, in reading order. Comparisons with zero test for presence or
+    sign, not for a limit someone chose, and are left out."""
+    limits: list[NumericLimit] = []
+    for node in ast.walk(compile_expression(source, allowed_roots).tree):
+        if not isinstance(node, ast.Compare) or len(node.ops) != 1 or type(node.ops[0]) not in _OP_TEXT:
+            continue
+        field, number = node.left, node.comparators[0]
+        if not isinstance(field, ast.Attribute) or not isinstance(number, ast.Constant):
+            continue
+        if isinstance(number.value, bool) or not isinstance(number.value, int | float) or number.value == 0:
+            continue
+        start, end = number.col_offset, number.end_col_offset
+        if end is None:  # pragma: no cover - always set for parsed source
+            continue
+        limits.append(
+            NumericLimit(_path_of(field), _OP_TEXT[type(node.ops[0])], float(number.value), start, end)
+        )
+    return sorted(limits, key=lambda limit: limit.start)
+
+
+def move_limit(
+    source: str, allowed_roots: Iterable[str], *, path: str, value: float, new_value: float
+) -> str:
+    """`source` with the limit `value` on `path` replaced by `new_value`; everything else keeps its spelling."""
+    stripped = source.strip()
+    moved = stripped.encode()  # `ast` counts columns in UTF-8 bytes
+    for limit in reversed(numeric_limits(stripped, allowed_roots)):
+        if limit.path == path and limit.value == value:
+            moved = moved[: limit.start] + f"{new_value:g}".encode() + moved[limit.end :]
+    return moved.decode()
+
+
 def _path_of(node: ast.AST) -> str:
     if isinstance(node, ast.Name):
         return node.id
