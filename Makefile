@@ -4,7 +4,7 @@ PYTHON ?= python
 # A *disposable* database: the test fixtures drop and rebuild its tables (created by docker/postgres/init).
 PG_TEST_URL ?= postgresql+asyncpg://opspilot:opspilot@localhost:5432/opspilot_test
 
-.PHONY: install install-neural lint format typecheck test test-neural test-postgres seed generate-data eval eval-compare eval-retrieval eval-retrieval-offline calibrate serve up down clean
+.PHONY: install install-neural lint format typecheck test test-neural test-postgres seed generate-data eval eval-compare eval-retrieval eval-retrieval-offline eval-clauses live-report calibrate serve up down clean
 
 install:
 	$(PYTHON) -m pip install -e ".[dev]"
@@ -55,6 +55,14 @@ eval-retrieval:
 # Same benchmark, lexical + hashing arms only (no download; what CI runs).
 eval-retrieval-offline:
 	$(PYTHON) -m evals.eval_retrieval --offline
+
+# Do a live planner's questions bring back the clause that decides each case? Needs `make install-neural`.
+eval-clauses:
+	$(PYTHON) -m evals.eval_clauses
+
+# Rebuilds evals/reports/live_*.{md,json} from the recorded runs on real models. Calls no model and costs nothing.
+live-report:
+	$(PYTHON) -m evals.live_report
 
 calibrate:
 	$(PYTHON) -m evals.calibrate

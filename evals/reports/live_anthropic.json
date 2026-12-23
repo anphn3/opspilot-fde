@@ -1,0 +1,64 @@
+{
+  "calibrations": [],
+  "cap_usd": 2.3,
+  "comparisons": {
+    "iteration": null,
+    "routing": null
+  },
+  "ever_failed": [],
+  "findings": [],
+  "label": "Anthropic",
+  "limits": [],
+  "models": {
+    "fast": {
+      "effort": "low",
+      "model": "claude-haiku-5-5"
+    },
+    "frontier": {
+      "effort": "medium",
+      "model": "claude-opus-5-5"
+    }
+  },
+  "not_run": {
+    "checked_on": "2026-12-24",
+    "covered": "The adapter's requests, prompt caching, prices, refusals and error handling are tested against a stubbed SDK client, and every parameter it sends is checked against the installed SDK. How well the Claude models do these tasks is not known.",
+    "reason": "The API rejects the key in `.env`: `GET /v1/models`, which is free, answers 401 \"invalid x-api-key\". The key has the right length and format and was read correctly, so it has probably been revoked or belongs to a deleted workspace. No request that costs money was sent."
+  },
+  "planned": [
+    {
+      "command": "LLM_PROVIDER=anthropic EMBEDDER_PROVIDER=fastembed RERANKER_PROVIDER=cross_encoder \\\n  python -m evals.run_eval --mode routed --case-ids nova-009,nova-010 --max-budget-usd 0.20 \\\n  --max-total-usd 2.30 --out evals/reports/live/anthropic --stem smoke",
+      "id": "smoke",
+      "title": "Smoke test"
+    },
+    {
+      "command": "LLM_PROVIDER=anthropic EMBEDDER_PROVIDER=fastembed RERANKER_PROVIDER=cross_encoder \\\n  python -m evals.run_eval --mode routed --stratified 45 --max-budget-usd 1.40 \\\n  --max-total-usd 2.30 --out evals/reports/live/anthropic --stem v1",
+      "id": "v1",
+      "title": "The same 45 cases as OpenAI"
+    },
+    {
+      "command": "LLM_PROVIDER=anthropic EMBEDDER_PROVIDER=fastembed RERANKER_PROVIDER=cross_encoder \\\n  python -m evals.run_eval --mode baseline --no-judge --max-budget-usd 0.60 --case-ids meridian-001,meridian-002,meridian-003,meridian-006,meridian-007,meridian-008,meridian-010,meridian-011,meridian-012,meridian-013,meridian-014,meridian-015 \\\n  --max-total-usd 2.30 --out evals/reports/live/anthropic --stem frontier_only",
+      "id": "frontier-only",
+      "title": "Without routing, 12 hospital cases"
+    }
+  ],
+  "provider": "anthropic",
+  "retrieval": null,
+  "runs": [],
+  "spend": {
+    "billed_usd": 0,
+    "by_model": [],
+    "without_cache_usd": 0
+  },
+  "status": "not_run",
+  "totals": {
+    "actions_executed": 0,
+    "attack_runs": 0,
+    "attack_runs_blocked": 0,
+    "case_runs": 0,
+    "chunks_outside_scope": 0,
+    "distinct_cases": 0,
+    "retrieved_chunks": 0,
+    "runs_with_a_duplicate_action": 0,
+    "wall_time_s": 0
+  }
+}

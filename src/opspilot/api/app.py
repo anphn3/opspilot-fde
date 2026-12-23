@@ -457,6 +457,11 @@ def create_app(container: Container | None = None) -> FastAPI:
         """The retrieval ablation (BM25 / hashing / neural dense / neural hybrid + cross-encoder)."""
         return _report(c, "retrieval_benchmark.json", "no retrieval benchmark yet; run `make eval-retrieval`")
 
+    @app.get("/api/v1/evals/live")
+    async def live_report(c: ContainerDep, _: PrincipalDep) -> dict[str, Any]:
+        """The runs on real models: results, bills, and what failed and why, for every provider."""
+        return _report(c, "live_benchmark.json", "no live runs yet; run `python -m evals.live_report`")
+
     # ---- governance ----------------------------------------------------------------------------------------
     @app.get("/api/v1/policy", response_model=PolicyView)
     async def risk_policy(c: ContainerDep, principal: PrincipalDep) -> PolicyView:

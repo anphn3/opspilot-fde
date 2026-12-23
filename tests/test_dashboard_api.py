@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -390,6 +391,17 @@ async def test_eval_reports_are_served_to_signed_in_users_only(
         (tmp_path / "retrieval_benchmark.json").write_text(json.dumps(ablation), encoding="utf-8")
         assert (await api.get("/api/v1/evals/retrieval")).status_code == 401
         assert (await api.get("/api/v1/evals/retrieval", headers=headers)).json() == ablation
+
+        missing_live = await api.get("/api/v1/evals/live", headers=headers)
+        assert missing_live.status_code == 404
+        assert "evals.live_report" in missing_live.json()["message"]
+        shutil.copy(PROJECT_ROOT / "evals/reports/live_benchmark.json", tmp_path)
+        assert (await api.get("/api/v1/evals/live")).status_code == 401
+        live = (await api.get("/api/v1/evals/live", headers=headers)).json()
+        assert {item["provider"]: item["status"] for item in live["providers"]} == {
+            "openai": "measured",
+            "anthropic": "not_run",
+        }
 
 
 async def test_the_committed_retrieval_ablation_has_what_the_dashboard_charts(
