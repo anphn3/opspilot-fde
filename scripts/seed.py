@@ -87,7 +87,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         for outcome in report.documents:
             if outcome.status in {"failed", "rejected"}:
                 print(f"         - {outcome.doc_id}: {outcome.status} ({'; '.join(outcome.warnings)[:160]})")
-        if not any(outcome.status in {"indexed", "unchanged"} for outcome in report.documents):
+        if not any(o.status in {"indexed", "unchanged", "withdrawn"} for o in report.documents):
             exit_code = 1
     return exit_code
 

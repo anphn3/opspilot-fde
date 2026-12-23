@@ -5,15 +5,18 @@ from __future__ import annotations
 import json
 import shutil
 from collections import defaultdict
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from sqlalchemy import delete, update
 
+from opspilot.core.auth import scope_for
 from opspilot.core.errors import UnknownTenantError
 from opspilot.core.models import EMBEDDING_DIM, Chunk, Document
 from opspilot.services import Container
-from tests.support import rows
+from tests.support import principal, rows
 
 if TYPE_CHECKING:
     from tests.conftest import Corpus
@@ -179,6 +182,127 @@ async def test_documents_without_valid_labels_fail_closed(
     assert message in outcome.warnings
     assert await rows(container, Document, doc_id="acme-unlabeled-upload") == []
     assert await rows(container, Chunk, doc_id="acme-unlabeled-upload") == []
+
+
+# ---- labels that change while the file does not ----------------------------------------------------------------------
+REFUND_POLICY = "acme-pol-refund-v2"
+
+
+async def _reingest(container: Container, directory: Path, **changes: Any) -> tuple[str, list[str]]:
+    """Ingest the refund policy again: the same file, with a changed manifest entry."""
+    entry = _entry(container, "acme-finops", REFUND_POLICY)
+    shutil.copyfile(
+        container.settings.pdf_dir / "acme-finops" / entry["filename"], directory / entry["filename"]
+    )
+    manifest = _write_manifest(directory, "acme-finops", [{**entry, **changes}])
+    (outcome,) = (await container.indexer.ingest_manifest(manifest)).documents
+    return outcome.status, outcome.warnings
+
+
+async def _finds_refund_policy(container: Container, user_id: str) -> bool:
+    scope = scope_for(principal(container, "acme-finops", user_id))
+    result = await container.retriever.search(scope, ["refund windows for duplicate charges"], top_k=20)
+    return any(chunk.doc_id == REFUND_POLICY for chunk in result.chunks)
+
+
+async def test_a_reclassified_document_is_out_of_reach_although_its_file_is_the_same(
+    container: Container, tmp_path: Path
+) -> None:
+    assert await _finds_refund_policy(container, "u-bill-01")
+    before = await rows(container, Chunk, tenant_id="acme-finops", doc_id=REFUND_POLICY)
+
+    status, _ = await _reingest(container, tmp_path, department="executive", clearance="restricted")
+
+    assert status == "indexed"
+    assert not await _finds_refund_policy(container, "u-bill-01")
+    after = await rows(container, Chunk, tenant_id="acme-finops", doc_id=REFUND_POLICY)
+    assert {chunk.department for chunk in after} == {"executive"}
+    assert {chunk.content for chunk in after} == {chunk.content for chunk in before}
+    assert (await _reingest(container, tmp_path))[0] == "indexed"  # and back
+    assert await _finds_refund_policy(container, "u-bill-01")
+
+
+@pytest.mark.parametrize(
+    ("changes", "column", "value"),
+    [
+        ({"title": "Refund Policy, revised"}, "title", "Refund Policy, revised"),
+        ({"effective_date": "2030-01-01"}, "effective_date", date(2030, 1, 1)),
+        ({"policy_family": "another-family"}, "policy_family", "another-family"),
+        ({"version": "9.9"}, "version_label", "9.9"),
+        ({"doc_type": "memo"}, "doc_type", "memo"),
+    ],
+)
+async def test_what_the_manifest_says_about_an_unchanged_file_is_kept_up_to_date(
+    container: Container, tmp_path: Path, changes: dict[str, Any], column: str, value: Any
+) -> None:
+    assert (await _reingest(container, tmp_path, **changes))[0] == "indexed"
+    (document,) = await rows(container, Document, tenant_id="acme-finops", doc_id=REFUND_POLICY)
+    chunks = await rows(container, Chunk, tenant_id="acme-finops", doc_id=REFUND_POLICY)
+    assert getattr(document, column) == value
+    assert {getattr(chunk, "doc_title" if column == "title" else column) for chunk in chunks} == {value}
+    assert (await _reingest(container, tmp_path, **changes))[0] == "unchanged"
+
+
+@pytest.mark.parametrize("column", ["department", "clearance_rank", "embedder"])
+async def test_ingestion_repairs_a_passage_whose_label_was_changed_in_the_database(
+    container: Container, tmp_path: Path, column: str
+) -> None:
+    """The access filter reads the passage's own label, so that is the one that has to be right."""
+    changed = {"department": "support", "clearance_rank": 0, "embedder": "another-space"}
+    (first, *_) = before = await rows(container, Chunk, tenant_id="acme-finops", doc_id=REFUND_POLICY)
+    async with container.db.session() as session:
+        await session.execute(update(Chunk).where(Chunk.id == first.id).values({column: changed[column]}))
+
+    assert (await _reingest(container, tmp_path))[0] == "indexed"
+
+    after = await rows(container, Chunk, tenant_id="acme-finops", doc_id=REFUND_POLICY)
+    assert {(chunk.id, getattr(chunk, column)) for chunk in after} == {
+        (chunk.id, getattr(chunk, column)) for chunk in before
+    }
+
+
+async def test_a_document_whose_passages_are_gone_is_indexed_again(
+    container: Container, tmp_path: Path
+) -> None:
+    before = await rows(container, Chunk, tenant_id="acme-finops", doc_id=REFUND_POLICY)
+    async with container.db.session() as session:
+        await session.execute(delete(Chunk).where(Chunk.document_pk == before[0].document_pk))
+
+    assert (await _reingest(container, tmp_path))[0] == "indexed"
+
+    after = await rows(container, Chunk, tenant_id="acme-finops", doc_id=REFUND_POLICY)
+    assert {chunk.id for chunk in after} == {chunk.id for chunk in before}
+
+
+@pytest.mark.parametrize(
+    ("changes", "status"),
+    [
+        ({"department": "marketing"}, "rejected"),
+        ({"clearance": None}, "rejected"),
+        ({"filename": "../elsewhere.pdf"}, "rejected"),
+        ({"effective_date": "soon"}, "rejected"),
+        ({"version": "v" * 41}, "rejected"),
+        ({"title": "Refund\x00Policy"}, "rejected"),
+        ({"withdrawn": "yes", "clearance": "none"}, "rejected"),
+        ({"tenant_id": "nova-it-support"}, "rejected"),
+        ({"withdrawn": True}, "withdrawn"),
+        ({"withdrawn": True, "filename": None}, "withdrawn"),
+    ],
+)
+async def test_a_document_the_manifest_no_longer_vouches_for_is_not_searchable(
+    container: Container, tmp_path: Path, changes: dict[str, Any], status: str
+) -> None:
+    """The report says "not indexed": that has to be true for the version that was indexed before, too."""
+    others = len(await rows(container, Document))
+
+    outcome, warnings = await _reingest(container, tmp_path, **changes)
+
+    assert outcome == status
+    assert "the version indexed before was removed" in warnings
+    assert await rows(container, Document, tenant_id="acme-finops", doc_id=REFUND_POLICY) == []
+    assert await rows(container, Chunk, tenant_id="acme-finops", doc_id=REFUND_POLICY) == []
+    assert len(await rows(container, Document)) == others - 1
+    assert (await _reingest(container, tmp_path, **changes))[1] == warnings[:-1]  # nothing left to remove
 
 
 async def test_manifest_for_an_unknown_tenant_is_refused(container: Container, tmp_path: Path) -> None:
