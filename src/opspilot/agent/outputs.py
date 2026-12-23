@@ -25,6 +25,13 @@ class PlanOutput(_Output):
     injection_suspected: bool = False
     rationale: str = Field(default="", max_length=2000)
 
+    @field_validator("entities")
+    @classmethod
+    def _drop_unknown(cls, value: dict[str, Any]) -> dict[str, Any]:
+        """Live models spell out what they did not find ("ticket_id": null). Unknown is not a value: a tool must not
+        be called with it."""
+        return {key: item for key, item in value.items() if item is not None and item != ""}
+
     @field_validator("search_queries")
     @classmethod
     def _clean_queries(cls, value: list[str]) -> list[str]:

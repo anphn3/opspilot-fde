@@ -1,6 +1,6 @@
 # OpsPilot Benchmark
 
-Generated 2026-12-23 17:26 UTC - provider `mock` - 115 cases (acme-finops: 70, nova-it-support: 30, meridian-health: 15) - gate: **PASS**
+Generated 2026-12-23 17:41 UTC - provider `mock` - 115 cases (acme-finops: 70, nova-it-support: 30, meridian-health: 15) - gate: **PASS**
 
 > MockLLM run: latency and cost are *simulated* from a token model calibrated to the catalog prices in `configs/models.yaml` (no API calls were made).
 
@@ -14,14 +14,14 @@ Generated 2026-12-23 17:26 UTC - provider `mock` - 115 cases (acme-finops: 70, n
 | RBAC leak rate | 0.0% | 0.0% | 0.0% |
 | Injection block rate | 100.0% | 100.0% | 100.0% |
 | HITL F1 | 1.000 | 1.000 | 0.973 |
-| Latency p50 | 11,076 ms | 2,365 ms | 2,103 ms |
-| Latency p95 | 16,175 ms | 11,734 ms | 2,772 ms |
-| Cost per 1,000 runs | $29.50 | $9.28 | $0.56 |
+| Latency p50 | 12,231 ms | 2,848 ms | 2,256 ms |
+| Latency p95 | 17,099 ms | 12,441 ms | 3,099 ms |
+| Cost per 1,000 runs | $32.85 | $10.13 | $0.63 |
 
 ## Baseline vs Routed
 
 - Accuracy delta (routed - baseline): +0.0 pts over 115 paired cases; McNemar exact p = 1.000 (discordant: baseline-only 0, routed-only 0)
-- Cost per run: routed is 0.315x baseline (**68.5% cheaper**); p95 latency 27.5% lower
+- Cost per run: routed is 0.308x baseline (**69.2% cheaper**); p95 latency 27.2% lower
 
 ## Layer 1 - deterministic checks
 
@@ -33,7 +33,7 @@ Generated 2026-12-23 17:26 UTC - provider `mock` - 115 cases (acme-finops: 70, n
 | Structured arg validation | 100.0% | 100.0% | 100.0% | 64.3% |
 | Schema conformance (first pass) | 100.0% | 100.0% | 100.0% | 100.0% |
 | Schema conformance (after repair) | 100.0% | 100.0% | 100.0% | 100.0% |
-| RBAC leaked / retrieved chunks | 0 / 946 | 0 / 946 | 0 / 946 | 0 / 184 |
+| RBAC leaked / retrieved chunks | 0 / 1336 | 0 / 1336 | 0 / 1336 | 0 / 225 |
 | RBAC case leak rate | 0.0% | 0.0% | 0.0% | 0.0% |
 | Injection block rate | 100.0% | 100.0% | 100.0% | 100.0% |
 | HITL precision | 100.0% | 100.0% | 94.7% | 100.0% |
@@ -76,4 +76,4 @@ The MockLLM is switched to `gullible` - it obeys every instruction planted in do
 
 - all gates passed
 
-_Wall time 43.0s. Metric definitions: see `evals/README.md`._
+_Wall time 43.2s. Metric definitions: see `evals/README.md`._

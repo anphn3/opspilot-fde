@@ -21,9 +21,19 @@ from evals.harness import ARMS, EvalHarness, args_match
 from evals.run_eval import GATES, check_gates, summarize
 from opspilot.agent.states import RunState
 from opspilot.core.auth import principal_for, scope_for
+from opspilot.llm.catalog import ModelCatalog
+from opspilot.llm.mock import MockLLM
 from opspilot.services import Container
 from opspilot.settings import PROJECT_ROOT, Settings
-from tests.support import approval_id_of, context_of, principal, side_effects, start_case, steps_of
+from tests.support import (
+    ScriptedLLM,
+    approval_id_of,
+    context_of,
+    principal,
+    side_effects,
+    start_case,
+    steps_of,
+)
 
 if TYPE_CHECKING:
     from tests.conftest import ContainerFactory
@@ -78,6 +88,28 @@ async def test_end_to_end_flows(case_id: str, cases: dict[str, dict[str, Any]], 
         assert ctx.commit is None
     for item in container.mock_state.ledger(tenant_id)["requests"]:
         assert item["tenant_id"] == tenant_id  # each tenant's connectors only ever reach its own systems
+
+
+async def test_what_a_plan_did_not_find_is_never_passed_to_a_tool(
+    make_container: ContainerFactory, base_settings: Settings, cases: dict[str, dict[str, Any]]
+) -> None:
+    """Live models spell out the gaps (`"ticket_id": null`) that MockLLM leaves out."""
+    plan = {
+        "intent": "service_outage",
+        "entities": {"service_name": "checkout-api", "environment": None, "ticket_id": None},
+        "evidence_calls": [{"tool": "get_service_health", "args": {"service_name": "checkout-api"}}],
+        "search_queries": ["checkout-api runbook", "severity definitions"],
+    }
+    mock = MockLLM(ModelCatalog.load(base_settings.models_config_path), sleep_scale=0.0)
+    container = await make_container(provider=ScriptedLLM(mock, {"plan": [plan]}))
+
+    run = await start_case(container, cases["nova-009"])
+
+    assert run.status == RunState.AWAITING_APPROVAL
+    ctx = context_of(run)
+    assert [entry.tool for entry in ctx.evidence] == ["get_service_health"]
+    assert ctx.plan is not None
+    assert ctx.plan["entities"] == {"service_name": "checkout-api"}
 
 
 async def test_every_tenant_passes_the_benchmark_on_identical_core_code(container: Container) -> None:

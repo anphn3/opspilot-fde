@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import yaml
+from sqlalchemy import update
 
 from evals.generate_datasets import load_cases
 from opspilot.core.auth import AccessScope, principal_for, scope_for
@@ -360,6 +361,58 @@ async def test_superseded_text_never_travels_without_the_governing_version(
         assert present, f"{chunk.doc_id}:{chunk.section} returned without {governing}"
         if section_key(chunk.section) in sections[governing]:
             assert section_key(chunk.section) in {section_key(c.section) for c in present}
+
+
+async def test_a_short_policy_in_effect_is_read_whole(container: Container) -> None:
+    """Its clauses refer to each other: "within the refund window" is no rule without the window."""
+    scope = _scope(container, "acme-finops", "u-bill-01")
+    policy = await rows(container, Chunk, doc_id="acme-pol-refund-v2")
+    tokens = sum(chunk.token_count for chunk in policy)
+
+    async def search(max_tokens: int, as_of: date = AS_OF) -> SearchResult:
+        return await container.retriever.search(
+            scope, ["damaged goods"], top_k=2, as_of=as_of, whole_policy_max_tokens=max_tokens
+        )
+
+    def sections(result: SearchResult, doc_id: str) -> set[str]:
+        return {chunk.section for chunk in result.chunks if chunk.doc_id == doc_id}
+
+    everything = {chunk.section for chunk in policy}
+    as_ranked = await search(0)
+    assert "3. Refund Windows" not in sections(as_ranked, "acme-pol-refund-v2")
+
+    whole = await search(tokens)
+    assert sections(whole, "acme-pol-refund-v2") == everything
+    assert {c.version_status for c in whole.chunks if c.doc_id == "acme-pol-refund-v2"} == {"current"}
+    assert len({chunk.chunk_id for chunk in whole.chunks}) == len(whole.chunks)
+    assert "acme-pol-refund-v2: the policy in effect is included in full" in whole.version_notes
+    # The version it replaced stays what it was: the clauses that ranked, labelled superseded.
+    assert sections(whole, "acme-pol-refund-v1") == sections(as_ranked, "acme-pol-refund-v1")
+
+    assert sections(await search(tokens - 1), "acme-pol-refund-v2") == sections(
+        as_ranked, "acme-pol-refund-v2"
+    )  # too long to read whole
+    back_then = await search(tokens, as_of=date(2024, 6, 1))
+    assert sections(back_then, "acme-pol-refund-v2") != everything  # not in effect yet
+
+
+async def test_reading_a_policy_whole_stays_inside_the_rbac_scope(container: Container) -> None:
+    async with container.db.session() as session:
+        await session.execute(
+            update(Chunk)
+            .where(Chunk.doc_id == "acme-pol-refund-v2", Chunk.section == "4. Payment Destination")
+            .values(department="executive")
+        )
+    result = await container.retriever.search(
+        _scope(container, "acme-finops", "u-bill-01"),
+        ["damaged goods"],
+        top_k=2,
+        as_of=AS_OF,
+        whole_policy_max_tokens=8000,
+    )
+    returned = {chunk.section for chunk in result.chunks if chunk.doc_id == "acme-pol-refund-v2"}
+    assert "3. Refund Windows" in returned
+    assert "4. Payment Destination" not in returned
 
 
 @pytest.mark.parametrize(

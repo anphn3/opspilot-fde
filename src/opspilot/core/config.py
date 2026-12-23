@@ -164,6 +164,9 @@ class RetrievalSpec(StrictModel):
     max_queries: int = Field(default=3, ge=1, le=6)
     doc_types: list[str] | None = None
     max_chunks_per_doc: int = Field(default=DEFAULT_MAX_CHUNKS_PER_DOC, ge=1, le=50)
+    # A retrieved policy in effect is read whole up to this length, because its clauses refer to each other. A longer
+    # one is read as its best-ranked clauses. 0 switches this off.
+    whole_policy_max_tokens: int = Field(default=1200, ge=0, le=8000)
 
 
 class WorkflowSpec(StrictModel):

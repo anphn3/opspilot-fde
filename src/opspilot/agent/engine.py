@@ -479,6 +479,7 @@ class AgentEngine:
             as_of=date.fromisoformat(ctx.request.as_of_date),
             pin_identifiers=pins,
             max_chunks_per_doc=workflow.retrieval.max_chunks_per_doc,
+            whole_policy_max_tokens=workflow.retrieval.whole_policy_max_tokens,
         )
         flagged: set[str] = set()
         for chunk in result.chunks:

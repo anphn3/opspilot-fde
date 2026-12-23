@@ -9,6 +9,10 @@
   (`pip install opspilot[neural]`), imported lazily, weights (~80 MB) downloaded on first use.
 
 Rerankers only reorder the candidates that the RBAC-filtered retrieval already returned; they never widen it.
+
+A plan usually asks several questions at once ("runbook for checkout-api", "severity definitions"). `rerank_queries`
+is how each reranker wants to hear them: the keyword one takes all terms together; a cross-encoder reads one question
+at a time, so it ranks the pool once per question and the ranks are fused.
 """
 
 from __future__ import annotations
@@ -23,6 +27,8 @@ from opspilot.core.errors import ConfigError
 from opspilot.retrieval.tokenize import content_terms, normalize, raw_tokens
 
 DEFAULT_CROSS_ENCODER_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
+# Lower than the 60 used to fuse whole retrieval channels: the best few passages of every question must survive.
+QUERY_FUSION_K = 10
 
 _IDENTIFIER = re.compile(r"^(?=.*\d)(?=.*[a-z])[a-z0-9]+(?:[-_.][a-z0-9]+)+$|^[a-z]+(?:-[a-z]+)+$")
 
@@ -43,6 +49,8 @@ class Reranker(Protocol):
     def name(self) -> str: ...
 
     def rerank(self, query: str, items: Sequence[R]) -> list[R]: ...
+
+    def rerank_queries(self, queries: Sequence[str], items: Sequence[R]) -> list[R]: ...
 
 
 def identifiers(text: str) -> set[str]:
@@ -74,6 +82,9 @@ class KeywordCoverageReranker:
             id_hit = 1.0 if query_ids and query_ids & identifiers(normalize(text)) else 0.0
             item.rerank_score = rrf_w * (item.rrf_score / top_rrf) + cov_w * coverage + id_w * id_hit
         return sorted(items, key=lambda item: (-(item.rerank_score or 0.0), -item.rrf_score))
+
+    def rerank_queries(self, queries: Sequence[str], items: Sequence[R]) -> list[R]:
+        return self.rerank(" ".join(queries), items)
 
 
 class CrossEncoderReranker:
@@ -140,3 +151,17 @@ class CrossEncoderReranker:
             item.rerank_score = score
         head.sort(key=lambda item: (-(item.rerank_score or 0.0), -item.rrf_score))
         return head + tail
+
+    def rerank_queries(self, queries: Sequence[str], items: Sequence[R]) -> list[R]:
+        """Joined into one string, the questions of a plan read as a single vague one, and a letterhead that names
+        the company and the policy outranks the clause that answers any of them. `rerank_score` is the fused score."""
+        if len(queries) == 1:
+            return self.rerank(queries[0], items)
+        fused = [0.0] * len(items)
+        position = {id(item): index for index, item in enumerate(items)}
+        for query in queries:
+            for rank, item in enumerate(self.rerank(query, items), start=1):
+                fused[position[id(item)]] += 1.0 / (QUERY_FUSION_K + rank)
+        for item, score in zip(items, fused, strict=True):
+            item.rerank_score = score
+        return sorted(items, key=lambda item: (-(item.rerank_score or 0.0), -item.rrf_score))

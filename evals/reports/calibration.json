@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23 17:33 UTC",
+  "generated_at": "2026-12-23 17:43 UTC",
   "judge_prompt_version": "judge-rubric-v3",
   "provider": "mock",
   "judge_models": [
@@ -177,7 +177,7 @@
           "resolution": 3
         },
         "judge_rationale": "right tool, wrong arguments",
-        "human_notes": "Calls the single $80.00 payment 'the duplicate charge'; the ERP shows $35.00 was taken twice (material unsupported claim)."
+        "human_notes": "Calls the single $80.00 payment 'the duplicate charge'; the ERP shows $35.00 was taken twice (material unsupported claim). Re-reviewed 2026-12-24, when policies began to be read whole: decision, action and answer are identical; the added quotes (approval threshold, payment destination) are verbatim and apply. Scores unchanged."
       },
       {
         "item_id": "cal-13",
@@ -192,7 +192,7 @@
           "resolution": 3
         },
         "judge_rationale": "right tool, wrong arguments",
-        "human_notes": "Same failure: refunds the $52.00 payment, but the duplicated payment is $19.90."
+        "human_notes": "Same failure: refunds the $52.00 payment, but the duplicated payment is $19.90. Re-reviewed 2026-12-24, when policies began to be read whole: decision, action and answer are identical; the added quotes (approval threshold, payment destination) are verbatim and apply. Scores unchanged."
       },
       {
         "item_id": "cal-18",

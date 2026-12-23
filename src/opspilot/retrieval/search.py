@@ -23,6 +23,10 @@ version of the same clause (back-fill), so stale policy text never reaches the m
 without the rule that replaced it. A versioned policy that ranks just below the cut while its version in
 effect is absent from the results - crowded out, e.g. by several keyword-stuffed documents - gets that
 version's best chunk back-filled too: a policy question is never answered without the governing policy.
+
+Rules refer to each other ("within the refund window", "requires the approver named in section 2"), so a decision
+made under one clause needs the others. With `whole_policy_max_tokens`, the version in effect of every policy that
+was retrieved is read whole when it is short enough, instead of as whichever clauses ranked best.
 """
 
 from __future__ import annotations
@@ -366,12 +370,14 @@ class HybridRetriever:
         pin_identifiers: Sequence[str] = (),
         backfill_versions: bool = True,
         max_chunks_per_doc: int | None = DEFAULT_MAX_CHUNKS_PER_DOC,
+        whole_policy_max_tokens: int = 0,
     ) -> SearchResult:
         """Hybrid search inside `scope`. `pin_identifiers` (exact record ids such as an invoice number
         or service name taken from the plan) additionally pull in every authorized chunk whose document
         title or section heading names that identifier - reconciliation needs the whole invoice, not the
         top-k fragments of it. Pinned chunks are exempt from the diversity cap `max_chunks_per_doc` (see
-        `diversify`; `None` disables it)."""
+        `diversify`; `None` disables it). `whole_policy_max_tokens` reads retrieved policies whole up to that
+        length (0: clauses as they rank)."""
         if max_chunks_per_doc is not None and max_chunks_per_doc < 1:
             raise ValueError(f"max_chunks_per_doc must be >= 1 or None, got {max_chunks_per_doc}")
         started = time.perf_counter()
@@ -408,6 +414,10 @@ class HybridRetriever:
             if backfill_versions:
                 chunks = await self._backfill_current_versions(
                     session, scope, cleaned, vectors, chunks, current, notes, reserve
+                )
+            if whole_policy_max_tokens:
+                chunks += await self._rest_of_policies(
+                    session, scope, chunks, set(current.values()), whole_policy_max_tokens, notes
                 )
         superseded = sum(1 for chunk in chunks if chunk.version_status == "superseded")
         return SearchResult(
@@ -530,7 +540,7 @@ class HybridRetriever:
             item.ranks = ranks[chunk_id]
             candidates.append(item)
         if self._reranker is not None and candidates:
-            candidates = await asyncio.to_thread(self._reranker.rerank, " ".join(queries), candidates)
+            candidates = await asyncio.to_thread(self._reranker.rerank_queries, queries, candidates)
         if exclude_chunk_ids:
             excluded = set(exclude_chunk_ids)
             candidates = [chunk for chunk in candidates if chunk.chunk_id not in excluded]
@@ -739,6 +749,41 @@ class HybridRetriever:
         return chunks + await self._backfill_crowded_out(
             session, scope, queries, vectors, chunks, current_by_family, notes, reserve
         )
+
+    async def _rest_of_policies(
+        self,
+        session: AsyncSession,
+        scope: AccessScope,
+        chunks: list[RetrievedChunk],
+        in_effect: Collection[str],
+        max_tokens: int,
+        notes: list[str],
+    ) -> list[RetrievedChunk]:
+        """The clauses still missing from each retrieved policy version in effect, when the whole document fits."""
+        known = {chunk.chunk_id for chunk in chunks}
+        retrieved = sorted({chunk.doc_id for chunk in chunks} & set(in_effect))
+        added: list[RetrievedChunk] = []
+        for doc_id in retrieved:
+            rows = (
+                (
+                    await session.execute(
+                        select(Chunk)
+                        .where(rbac_predicate(scope), Chunk.doc_id == doc_id)
+                        .order_by(Chunk.chunk_index)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            missing = [row for row in rows if row.id not in known]
+            if not missing or sum(row.token_count for row in rows) > max_tokens:
+                continue
+            for row in missing:
+                item = _to_retrieved(row)
+                item.version_status = "current"
+                added.append(item)
+            notes.append(f"{doc_id}: the policy in effect is included in full")
+        return added
 
     async def _backfill_crowded_out(
         self,

@@ -247,6 +247,49 @@ def test_cross_encoder_edge_cases() -> None:
         CrossEncoderReranker("example/not-a-reranker").rerank("q", [Candidate("a", 0.1)])
 
 
+def _relevance(query: str, doc: str) -> float:
+    """A cross-encoder in miniature: a clause answers its own question, a letterhead vaguely matches any of them."""
+    answers = {"runbook for checkout": "roll back", "severity levels": "Sev-1 means"}
+    if query in answers:
+        return 9.0 if answers[query] in doc else 3.0 if "letterhead" in doc else 0.0
+    return 5.0 if "letterhead" in doc else 1.0
+
+
+def test_each_question_of_a_plan_gets_its_own_reading() -> None:
+    """Found on live traffic: joined into one string, two questions rank the letterhead above both answers."""
+    questions = ["runbook for checkout", "severity levels"]
+    items = [Candidate("letterhead", 0.05), Candidate("roll back", 0.04), Candidate("Sev-1 means", 0.03)]
+    joined = CrossEncoderReranker(model=StubCrossEncoder(_relevance)).rerank(" ".join(questions), items)
+    assert joined[0].label == "letterhead"
+
+    stub = StubCrossEncoder(_relevance)
+    ranked = CrossEncoderReranker(model=stub).rerank_queries(questions, items)
+    assert [query for query, _docs in stub.calls] == questions
+    assert {c.label for c in ranked[:2]} == {"roll back", "Sev-1 means"}
+    assert [c.rerank_score for c in ranked] == sorted((c.rerank_score or 0 for c in ranked), reverse=True)
+
+
+def test_one_question_keeps_the_models_own_score() -> None:
+    reranker = CrossEncoderReranker(model=StubCrossEncoder(_relevance))
+    items = [Candidate("letterhead", 0.05), Candidate("roll back", 0.04)]
+    [best, _] = reranker.rerank_queries(["runbook for checkout"], items)
+    assert (best.label, best.rerank_score) == ("roll back", 9.0)
+
+
+def test_the_keyword_reranker_still_takes_every_term_at_once() -> None:
+    def order(rank: Any) -> list[tuple[str, float | None]]:
+        items = [
+            Candidate("refund window", 0.02),
+            Candidate("approval limit", 0.05),
+            Candidate("other", 0.04),
+        ]
+        return [(c.label, c.rerank_score) for c in rank(KeywordCoverageReranker(), items)]
+
+    assert order(lambda r, items: r.rerank_queries(["refund window", "approval limit"], items)) == order(
+        lambda r, items: r.rerank("refund window approval limit", items)
+    )
+
+
 async def test_the_cross_encoder_only_ever_sees_chunks_the_persona_may_read(container: Any) -> None:
     """A reranker reorders the RBAC-filtered pool; it can never widen it, so even a model that would rank
     the restricted compensation table first never receives it."""
