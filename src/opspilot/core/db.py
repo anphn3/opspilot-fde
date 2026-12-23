@@ -41,6 +41,8 @@ COLUMN_UPGRADES: tuple[tuple[str, str, str], ...] = (
     ("agent_runs", "total_cache_creation_tokens", "INTEGER NOT NULL DEFAULT '0'"),
     ("agent_steps", "cache_read_tokens", "INTEGER NOT NULL DEFAULT '0'"),
     ("agent_steps", "cache_creation_tokens", "INTEGER NOT NULL DEFAULT '0'"),
+    ("agent_steps", "seal", "VARCHAR(64)"),
+    ("agent_runs", "last_seal", "VARCHAR(64)"),
 )
 
 

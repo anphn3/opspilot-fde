@@ -22,6 +22,8 @@ from opspilot.core.config import TenantRegistry
 from opspilot.core.db import Database
 from opspilot.core.pii import PIIRedactor, PIIVault
 from opspilot.core.policy import PolicyEngine
+from opspilot.core.seal import StepSeal
+from opspilot.governance.audit_packet import AuditPackets
 from opspilot.governance.simulator import PolicySimulator
 from opspilot.llm.base import LLMClient
 from opspilot.llm.catalog import ModelCatalog
@@ -72,6 +74,7 @@ class Container:
     engine: AgentEngine
     approvals: ApprovalService
     simulator: PolicySimulator
+    audit_packets: AuditPackets
     tokens: TokenService
 
     async def startup(self) -> None:
@@ -149,6 +152,7 @@ def build_container(
             notifier=notifier,
             clock=clock,
             leases=leases,
+            seal=StepSeal(settings.seal_key()),
         ),
         hooks=hooks,
     )
@@ -176,5 +180,6 @@ def build_container(
         engine=engine,
         approvals=ApprovalService(engine),
         simulator=PolicySimulator(engine, settings),
+        audit_packets=AuditPackets(engine),
         tokens=TokenService(settings.auth_secret.get_secret_value(), settings.token_ttl_minutes),
     )

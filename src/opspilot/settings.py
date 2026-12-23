@@ -107,6 +107,10 @@ class Settings(BaseSettings):
         ).digest()
         return base64.urlsafe_b64encode(digest)
 
+    def seal_key(self) -> bytes:
+        """Derived from the vault key, which already has to outlive every run whose personal data must stay readable."""
+        return hashlib.sha256(b"opspilot-step-seal:" + self.vault_fernet_key()).digest()
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

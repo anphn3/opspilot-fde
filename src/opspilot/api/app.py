@@ -34,6 +34,7 @@ from opspilot.api.schemas import (
     DecisionRequest,
     DecisionResponse,
     HealthView,
+    PacketUpload,
     PrincipalView,
     RunCreate,
     RunView,
@@ -58,6 +59,7 @@ from opspilot.core.errors import (
 )
 from opspilot.core.jsonutil import new_id
 from opspilot.core.models import AuditEvent
+from opspilot.governance.audit_packet import PacketVerdict, Rendering, read_packet
 from opspilot.governance.simulator import PolicyView, SimulationReport
 from opspilot.mock_enterprise.app import build_mock_router
 from opspilot.services import Container, build_container
@@ -181,6 +183,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         allow_origins=resolved.settings.cors_origins,
         allow_methods=["GET", "POST"],
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"],
+        expose_headers=["X-Packet-Checksum", "Content-Disposition"],
     )
 
     @app.exception_handler(OpsPilotError)
@@ -304,6 +307,33 @@ def create_app(container: Container | None = None) -> FastAPI:
                 "X-Accel-Buffering": "no",
             },  # proxies must not hold events back
         )
+
+    @app.get("/api/v1/runs/{run_id}/audit-packet", response_class=Response)
+    async def audit_packet(
+        run_id: str,
+        c: ContainerDep,
+        principal: PrincipalDep,
+        format: Rendering = "markdown",
+    ) -> Response:
+        """The run as a self-contained, checksummed file for an auditor. Issuing one is itself an audited event."""
+        issued = await c.audit_packets.issue(principal, await visible_run(c, principal, run_id), format)
+        return Response(
+            issued.content,
+            media_type=issued.media_type,
+            headers={
+                "Content-Disposition": f'attachment; filename="{issued.filename}"',
+                "X-Packet-Checksum": issued.checksum,
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @app.post("/api/v1/audit-packets/verify", response_model=PacketVerdict)
+    async def verify_audit_packet(
+        body: PacketUpload, c: ContainerDep, principal: PrincipalDep
+    ) -> PacketVerdict:
+        """Whether a file is a packet this system issued, unchanged. Only for runs the caller may see."""
+        run_id = str(read_packet(body.document)["run"]["id"])
+        return await c.audit_packets.verify(await visible_run(c, principal, run_id), body.document)
 
     @app.post("/api/v1/runs/{run_id}/recover", response_model=RunView)
     async def recover_run(run_id: str, c: ContainerDep, principal: PrincipalDep) -> RunView:

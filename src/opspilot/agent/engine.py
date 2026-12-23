@@ -66,6 +66,7 @@ from opspilot.core.jsonutil import deterministic_uuid, new_id, string_leaves
 from opspilot.core.models import AgentRun, AgentStep, Approval, AuditEvent
 from opspilot.core.pii import PIIRedactor, PIIVault
 from opspilot.core.policy import PolicyEngine
+from opspilot.core.seal import StepSeal
 from opspilot.llm.router import ModelRouter, RoutedCompletion, RouterMode
 from opspilot.retrieval.search import HybridRetriever, RetrievedChunk
 from opspilot.tools.executor import ToolCallRequest, ToolExecutor
@@ -116,6 +117,7 @@ class EngineServices:
     notifier: ApprovalNotifier
     clock: Clock
     leases: EntityLeases
+    seal: StepSeal
     signal: CheckpointSignal = field(default_factory=CheckpointSignal)
 
 
@@ -732,6 +734,8 @@ class AgentEngine:
             "decision": result.decision.value,
             "reasons": result.reasons,
             "matched_rules": result.matched_rules,
+            "config_version": tenant.config_version,  # which policy decided, whatever is in force later
+            "config_hash": tenant.config_hash,
         }
         record = StepRecord(
             "policy", RunState.POLICY_CHECK, "policy", started, policy_decision=summary, output=ctx.policy
@@ -1041,12 +1045,14 @@ class AgentEngine:
             started_at=record.started_at,
             finished_at=now,
         )
+        step.seal = self.s.seal.next(run.last_seal, step)
         values: dict[str, Any] = {
             "status": target.value,
             "version": run.version + 1,
             "context": ctx.model_dump(mode="json"),
             "updated_at": now,
             "outcome": ctx.outcome,
+            "last_seal": step.seal,
             **_total_columns(ctx.totals),
             "error": None,  # progress clears a parked error; failures pass theirs in run_updates
         }

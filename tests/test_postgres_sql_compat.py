@@ -290,8 +290,11 @@ def test_additive_column_upgrades_match_the_model_definition() -> None:
         model_column = Base.metadata.tables[table].c[column]
         assert ddl.startswith(str(model_column.type.compile(dialect=PG)))
         assert ("NOT NULL" in ddl) == (not model_column.nullable)
-        default = model_column.server_default.arg if model_column.server_default is not None else None
-        assert f"DEFAULT '{default}'" in ddl
+        if model_column.server_default is None:  # existing rows get NULL, so the column must allow it
+            assert model_column.nullable
+            assert "DEFAULT" not in ddl
+        else:
+            assert f"DEFAULT '{model_column.server_default.arg}'" in ddl
 
 
 def test_timestamps_stay_timezone_aware_on_postgres_and_naive_values_are_refused() -> None:

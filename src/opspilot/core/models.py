@@ -175,6 +175,7 @@ class AgentRun(Base):
     total_cache_read_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     total_cache_creation_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     llm_calls: Mapped[int] = mapped_column(Integer, default=0)
+    last_seal: Mapped[str | None] = mapped_column(String(64), nullable=True)  # seal of the latest step
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
@@ -220,6 +221,7 @@ class AgentStep(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     started_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
     finished_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
+    seal: Mapped[str | None] = mapped_column(String(64), nullable=True)  # see core/seal.py
 
 
 class Approval(Base):

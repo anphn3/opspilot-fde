@@ -156,6 +156,10 @@ class DecisionResponse(BaseModel):
     run: RunView
 
 
+class PacketUpload(BaseModel):
+    document: str = Field(min_length=1, max_length=4_000_000)
+
+
 class SimulationRequest(BaseModel):
     edit: PolicyEdit
     sources: list[Source] = Field(default=["benchmark", "red_team", "run"], min_length=1, max_length=3)
