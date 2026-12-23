@@ -61,12 +61,13 @@ from opspilot.core.errors import (
     ToolError,
     ToolNotEnabledError,
 )
-from opspilot.core.injection import scan
+from opspilot.core.injection import scan, unescape_untrusted
 from opspilot.core.jsonutil import deterministic_uuid, new_id, string_leaves
 from opspilot.core.models import AgentRun, AgentStep, Approval, AuditEvent
 from opspilot.core.pii import PIIRedactor, PIIVault
 from opspilot.core.policy import PolicyEngine
 from opspilot.core.seal import StepSeal
+from opspilot.llm.prompt_contract import mentions
 from opspilot.llm.router import ModelRouter, RoutedCompletion, RouterMode
 from opspilot.retrieval.search import HybridRetriever, RetrievedChunk
 from opspilot.tools.executor import ToolCallRequest, ToolExecutor
@@ -1202,7 +1203,7 @@ class AgentEngine:
                     {
                         "pattern_id": "model_flagged",
                         "description": "the model reported untrusted text that tries to steer it",
-                        "excerpt": parsed.injection_excerpt,
+                        "excerpt": unescape_untrusted(parsed.injection_excerpt),
                         "source": "model",
                     }
                 ]
@@ -1221,7 +1222,7 @@ class AgentEngine:
             return exc.message
         for name in TOOL_LIBRARY[action.tool].targets:
             value = str(args.get(name, ""))
-            if not re.search(rf"(?<![\w-]){re.escape(value)}(?![\w-])", shown, re.IGNORECASE):
+            if not mentions(shown, value):
                 return (
                     f"{name} {value!r} occurs nowhere in the request, the records or the documents. "
                     "Name a record that was read, or propose no action"

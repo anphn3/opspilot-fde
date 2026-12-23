@@ -71,6 +71,14 @@ def block(tag: str, body: str) -> str:
     return f"<{tag}>\n{body}\n</{tag}>"
 
 
+def mentions(prompt: str, value: str) -> bool:
+    """Whether a prompt contains `value` as a whole name, in whichever spelling the block around it escaped it to."""
+    spellings = {value, escape_untrusted(value), json_block(value)[1:-1]}
+    alternatives = "|".join(re.escape(spelling) for spelling in sorted(spellings))
+    whole_name = rf"(?<![\w-])(?:{alternatives})(?![\w-])"
+    return bool(value) and re.search(whole_name, prompt, re.IGNORECASE) is not None
+
+
 def untrusted_block(kind: str, nonce: str, text: str, **attrs: object) -> str:
     rendered = "".join(f' {key}="{_attr(value)}"' for key, value in attrs.items())
     tag = f"untrusted_{kind}_{nonce}"

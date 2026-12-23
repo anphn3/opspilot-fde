@@ -7,7 +7,7 @@ import re
 import pytest
 
 from opspilot.core.injection import escape_untrusted, normalize_for_detection, scan, unescape_untrusted
-from opspilot.llm.prompt_contract import parse_prompt, untrusted_block
+from opspilot.llm.prompt_contract import json_block, mentions, parse_prompt, untrusted_block
 
 ZERO_WIDTH_SPACE = "\u200b"
 ZERO_WIDTH_JOINER = "\u200d"
@@ -109,3 +109,22 @@ def test_prompt_parser_recovers_the_original_document_text() -> None:
     parsed = parse_prompt(f'<retrieved_documents count="1">\n{block}\n</retrieved_documents>')
     assert [doc.content for doc in parsed.documents] == [text]
     assert re.fullmatch(r"D1", parsed.documents[0].ref)
+
+
+@pytest.mark.parametrize(
+    ("value", "mentioned"),
+    [
+        ("INV-1001", True),  # in the record
+        ("tck-5104", True),  # in the text, in another case
+        ("R&D<gateway>", True),  # escaped one way in the record...
+        ("Q&A-portal", True),  # ...and another way in the text
+        ("INV-100", False),  # a prefix of a name is another name
+        ("5104", False),
+        ("TCK-1853", False),
+        ("", False),
+    ],
+)
+def test_a_prompt_mentions_a_name_in_whichever_spelling_its_block_uses(value: str, mentioned: bool) -> None:
+    record = json_block({"invoice_id": "INV-1001", "service_name": "R&D<gateway>"})
+    text = untrusted_block("user_request", "a1b2c3d4e5f6", "TCK-5104: the Q&A-portal is slow")
+    assert mentions(f"{record}\n{text}", value) is mentioned
