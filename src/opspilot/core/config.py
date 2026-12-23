@@ -55,6 +55,7 @@ class PIIType(StrEnum):
     PHONE = "PHONE"
     IBAN = "IBAN"
     BANK_ACCOUNT = "BANK_ACCOUNT"
+    NAME = "NAME"
 
 
 class PromptSpec(StrictModel):
@@ -250,6 +251,9 @@ class SLASpec(StrictModel):
 class PIISpec(StrictModel):
     corporate_email_domains: list[str] = Field(default_factory=list)
     detectors: list[PIIType] = Field(default_factory=lambda: list(PIIType))
+    # Record fields that are personal data whatever they hold, with the type of token to show instead. Patterns find
+    # numbers and addresses; a person's name is known to be one only because of the field it stands in.
+    personal_fields: dict[str, PIIType] = Field(default_factory=dict)
 
 
 class HITLSpec(StrictModel):

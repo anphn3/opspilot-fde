@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from sqlalchemy import select
 
@@ -42,6 +44,29 @@ def test_detector_finds_each_entity_type(text: str, entity: PIIType, value: str)
 )
 def test_detector_ignores_lookalikes(text: str) -> None:
     assert PIIDetector(SPEC).detect(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Qty 2 4111 1111 1111 1111",
+        "2025 4111 1111 1111 1111 12",
+        "10 4111-1111-1111-1111 45 00",
+        "room 12 3782 822463 10005",
+        "ref 0001 4111111111111111",
+    ],
+)
+def test_a_card_number_next_to_other_numbers_is_still_found(text: str) -> None:
+    found = PIIDetector(PIISpec()).detect(text)
+    assert [item.entity_type for item in found] == [PIIType.CREDIT_CARD]
+    assert re.sub(r"\D", "", found[0].value) in ("4111111111111111", "378282246310005")
+
+
+@pytest.mark.parametrize(
+    "text", ["2023 2024 2025 2026", "10 250 1200 45 3300 18 2750", "4111 1111 1111 1112", "0110 0220 0330"]
+)
+def test_rows_of_numbers_are_not_cards(text: str) -> None:
+    assert PIIDetector(PIISpec()).detect(text) == []
 
 
 def test_checksums() -> None:

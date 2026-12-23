@@ -86,6 +86,8 @@ class ApprovalService:
         # pending, a decided and a non-existent approval (no existence, status or decider oracle).
         if not principal.has(Permission.APPROVE):
             raise AuthorizationError("the approve permission is required")
+        if comment:  # free text: an approver may well type a name and a number into it
+            comment = (await self.s.redactor.redact_text(tenant.tenant_id, tenant.pii, comment)).text
         for _ in range(_MAX_ATTEMPTS):
             approval = await self.get(principal, approval_id)
             run = await self.engine.get_run(tenant.tenant_id, approval.run_id)

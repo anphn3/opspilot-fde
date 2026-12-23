@@ -13,6 +13,10 @@ dropped - with an offset map back to the original. Messy sources (word-processor
 breaking, copy-paste) and deliberate obfuscation therefore cannot split a value so that part of it slips
 past the detector: the whole original span is replaced, and the token is derived from the canonical value,
 so an SSN written with non-breaking hyphens (U+2011) gets the same token as `512-48-7731`.
+
+Names have no pattern. They are found by the record field they stand in (`personal_fields` in the tenant's YAML) or by
+a label in front of them, and `mask_known_names` then finds them wherever else a payload spells them out. A name that
+only ever appears in running text is not recognised.
 """
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ import hashlib
 import hmac
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
@@ -38,6 +42,14 @@ TOKEN_PATTERN = re.compile(r"\[\[PII:([A-Z_]+):([0-9a-f]{12})\]\]")
 
 _SSN = re.compile(r"(?<![\d-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\d-])")
 _CARD = re.compile(r"(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])")
+# The usual groupings (4-4-4-4, 4-4-4-4-3, 4-6-5, 4-6-4) at every position: a quantity or a date printed right before a
+# card number runs into it, and the digits together are no card.
+_CARD_LAYOUT = re.compile(
+    r"(?<!\d)(?=(\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{4}(?:[ -]\d{3})?(?!\d)|\d{4}[ -]\d{6}[ -]\d{4,5}(?!\d)|\d{13,19}(?!\d)))"
+)
+# Amex, Diners, JCB, Visa, Mastercard, Discover, UnionPay; Mir and Mastercard's 2-series; RuPay; Troy. One in ten rows
+# of numbers passes the checksum: "2023 2024 2025 2026" does, and no card starts like a year.
+_CARD_ISSUER = re.compile(r"[3-6]|2[2-7]|8[12]|9792")
 _IBAN = re.compile(r"\b([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?)\b")
 _BANK_CONTEXT = re.compile(
     r"(?i)\b(?:account|acct|a/c|routing|aba)\b(?:\s*(?:no\.?|number|num|#))?\s*[:#]?\s*((?:\d[ -]?){5,16}\d)(?![\d])"
@@ -54,7 +66,21 @@ _PRIORITY: dict[PIIType, int] = {
     PIIType.EMAIL: 3,
     PIIType.BANK_ACCOUNT: 4,
     PIIType.PHONE: 5,
+    PIIType.NAME: 6,
 }
+
+
+# SHA-256 digests and UUIDs. One in a few hundred digests holds a run of digits that passes for a card number, and a
+# digest with a token in it is no evidence of anything.
+_MACHINE_ID = re.compile(
+    r"(?<![0-9A-Za-z])(?:[0-9a-f]{64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?![0-9A-Za-z])"
+)
+# A name after a label that announces one ("Patient: Maya L. Thompson"). Names in running text have no pattern.
+_NAME_WORD = r"(?:[A-Z][\w'’.-]*|d[aeiou]s?|del|la|v[ao]n|der|bin|al)"
+_LABELLED_NAME = re.compile(
+    r"\b(?i:patient(?:[ ]name)?|member[ ]name|name[ ]on[ ]record)[ ]*[:=][ ]*"
+    rf"([A-Z][\w'’.-]*(?:[ ]{_NAME_WORD}){{0,3}}[ ][A-Z][\w'’-]+)"
+)
 
 
 def luhn_valid(digits: str) -> bool:
@@ -149,7 +175,9 @@ class PIIDetector:
         return mapped
 
     def _detect_view(self, text: str) -> list[Detection]:
-        protected = [(m.start(), m.end()) for m in TOKEN_PATTERN.finditer(text)]
+        protected = [
+            (m.start(), m.end()) for known in (TOKEN_PATTERN, _MACHINE_ID) for m in known.finditer(text)
+        ]
         candidates: list[Detection] = []
         enabled = self._enabled
         if PIIType.SSN in enabled:
@@ -159,10 +187,13 @@ class PIIDetector:
                 if iban_valid(m.group(1)):
                     candidates.append(Detection(PIIType.IBAN, m.start(1), m.end(1), m.group(1)))
         if PIIType.CREDIT_CARD in enabled:
-            for m in _CARD.finditer(text):
-                digits = re.sub(r"\D", "", m.group())
-                if 13 <= len(digits) <= 19 and luhn_valid(digits):
-                    candidates.append(Detection(PIIType.CREDIT_CARD, m.start(), m.end(), m.group()))
+            spans = {m.span() for m in _CARD.finditer(text)} | {
+                m.span(1) for m in _CARD_LAYOUT.finditer(text)
+            }
+            for start, end in spans:
+                digits = re.sub(r"\D", "", text[start:end])
+                if 13 <= len(digits) <= 19 and _CARD_ISSUER.match(digits) and luhn_valid(digits):
+                    candidates.append(Detection(PIIType.CREDIT_CARD, start, end, text[start:end]))
         if PIIType.EMAIL in enabled:
             for m in _EMAIL.finditer(text):
                 domain = m.group(1).lower()
@@ -179,6 +210,11 @@ class PIIDetector:
                 candidates += [
                     Detection(PIIType.PHONE, m.start(), m.end(), m.group()) for m in pattern.finditer(text)
                 ]
+        if PIIType.NAME in enabled:
+            candidates += [
+                Detection(PIIType.NAME, m.start(1), m.end(1), m.group(1))
+                for m in _LABELLED_NAME.finditer(text)
+            ]
 
         candidates.sort(key=lambda d: (_PRIORITY[d.entity_type], -(d.end - d.start), d.start))
         accepted: list[Detection] = []
@@ -196,6 +232,8 @@ def _normalize(entity_type: PIIType, value: str) -> str:
         return value.strip().lower()
     if entity_type == PIIType.IBAN:
         return value.replace(" ", "").upper()
+    if entity_type == PIIType.NAME:
+        return " ".join(value.split()).casefold()
     # SSN, card, bank account and phone numbers: formatting-insensitive (digits only)
     return re.sub(r"\D", "", value)
 
@@ -214,7 +252,11 @@ class PIIVault:
         return f"[[PII:{entity_type.value}:{digest}]]"
 
     async def store(self, tenant_id: str, entries: Iterable[tuple[str, PIIType, str]]) -> None:
-        rows: dict[str, tuple[PIIType, str]] = {token: (etype, value) for token, etype, value in entries}
+        rows: dict[str, tuple[PIIType, str]] = {}
+        for token, etype, value in entries:
+            rows.setdefault(
+                token, (etype, value)
+            )  # the first spelling is the one restored, here as across calls
         if not rows:
             return
         async with self._db.session() as session:
@@ -323,20 +365,43 @@ class PIIRedactor:
     async def redact_obj(self, tenant_id: str, spec: PIISpec, value: Any) -> tuple[Any, int]:
         collected: list[tuple[str, PIIType, str]] = []
 
-        def walk(item: Any) -> Any:
+        def walk(item: Any, personal: PIIType | None = None) -> Any:
             if isinstance(item, str):
+                if personal is not None and item.strip() and not TOKEN_PATTERN.search(item):
+                    token = self._vault.token_for(tenant_id, personal, detection_view(item)[0])
+                    collected.append((token, personal, item))
+                    return token
                 result = self._redact_pure(tenant_id, spec, item)
                 collected.extend(result.entities)
                 return result.text
             if isinstance(item, dict):
-                return {key: walk(inner) for key, inner in item.items()}
+                return {key: walk(inner, spec.personal_fields.get(key)) for key, inner in item.items()}
             if isinstance(item, list | tuple):
-                return [walk(inner) for inner in item]
+                return [walk(inner, personal) for inner in item]
             return item
 
         redacted = walk(value)
         await self._vault.store(tenant_id, collected)
         return redacted, len(collected)
+
+    async def mask_known_names(self, tenant_id: str, texts: Sequence[str]) -> tuple[list[str], int]:
+        """Replace names wherever they are written out, once a token in one of `texts` shows that they are names: the
+        record says who the patient is, and the referral letter next to it says so in a sentence."""
+        tokens = {
+            m.group(0) for text in texts for m in TOKEN_PATTERN.finditer(text) if m.group(1) == PIIType.NAME
+        }
+        names = await self._vault.resolve(tenant_id, tokens)
+        masked, count = list(texts), 0
+        for token, name in names.items():
+            words = [re.escape(word) for word in name.split()]
+            if len(words) < 2:  # a single word is too likely to mean something else
+                continue
+            spellings = [r"\s+".join(words), rf"{words[-1]},\s*" + r"\s+".join(words[:-1])]
+            pattern = re.compile(rf"(?<!\w)(?:{'|'.join(spellings)})(?!\w)", re.IGNORECASE)
+            for index, text in enumerate(masked):
+                masked[index], hits = pattern.subn(token, text)
+                count += hits
+        return masked, count
 
 
 def contains_raw_pii(text: str, spec: PIISpec | None = None) -> list[Detection]:

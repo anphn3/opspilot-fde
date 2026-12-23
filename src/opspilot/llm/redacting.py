@@ -44,7 +44,15 @@ class RedactingLLMClient:
             result = await self._redactor.redact_text(tenant_id, spec, message.content)
             redactions += result.count
             messages.append(LLMMessage(role=message.role, content=result.text))
-        safe = request.model_copy(update={"system": system.text, "messages": messages})
+        texts, names = await self._redactor.mask_known_names(
+            tenant_id, [system.text, *(message.content for message in messages)]
+        )
+        redactions += names
+        messages = [
+            message.model_copy(update={"content": text})
+            for message, text in zip(messages, texts[1:], strict=True)
+        ]
+        safe = request.model_copy(update={"system": texts[0], "messages": messages})
         if self._observer is not None:
             self._observer(safe)
         try:

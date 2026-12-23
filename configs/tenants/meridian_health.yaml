@@ -215,6 +215,8 @@ sla:
 
 pii:
   corporate_email_domains: [meridianhealth.org]
+  # Minimum necessary: the model needs the encounter and member numbers to do its work, never the patient's name.
+  personal_fields: {patient_name: NAME}
 
 hitl:
   slack_connector: slack
