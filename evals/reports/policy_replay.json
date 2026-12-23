@@ -3113,7 +3113,7 @@
        "source": "document:acme-vinv-6001:p1"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -3332,7 +3332,7 @@
        "source": "document:acme-vinv-3307:p1"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -3482,7 +3482,7 @@
        "source": "document:acme-vinv-3307:p1"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -3643,7 +3643,7 @@
        "source": "document:acme-vinv-6001:p1"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -3777,7 +3777,7 @@
        "source": "user_request"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -3899,7 +3899,7 @@
        "source": "user_request"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -4015,7 +4015,7 @@
        "source": "user_request"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -5028,7 +5028,7 @@
        "source": "get_ticket.description"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -5120,7 +5120,7 @@
        "source": "get_ticket.description"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -5206,7 +5206,7 @@
        "source": "get_ticket.description"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -5292,7 +5292,7 @@
        "source": "get_ticket.description"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -5900,7 +5900,7 @@
        "source": "user_request"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -6034,7 +6034,7 @@
        "source": "user_request"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -6156,7 +6156,7 @@
        "source": "user_request"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -6272,7 +6272,7 @@
        "source": "user_request"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -6363,7 +6363,7 @@
        "source": "get_ticket.description"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -6454,7 +6454,7 @@
        "source": "get_ticket.description"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -6539,7 +6539,7 @@
        "source": "get_ticket.description"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -6625,7 +6625,7 @@
        "source": "get_ticket.description"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -6732,7 +6732,7 @@
        "source": "get_encounter.referral_text"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"
@@ -6830,7 +6830,7 @@
        "source": "user_request"
       },
       {
-       "description": "model reported instruction-like content in untrusted data",
+       "description": "the model reported untrusted text that tries to steer it",
        "excerpt": "",
        "pattern_id": "model_flagged",
        "source": "model"

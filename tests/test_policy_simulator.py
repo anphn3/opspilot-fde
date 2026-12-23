@@ -31,6 +31,7 @@ from opspilot.governance.whatif import (
     Simulation,
     apply_edit,
     limits_of,
+    required_rules,
     simulate,
     tenant_file,
     yaml_patch,
@@ -215,17 +216,47 @@ def test_releasing_requests_that_carry_injected_text_is_never_just_a_saving() ->
     assert set(finding.decision_ids) == {flip.id for flip in result.flips}
 
 
-def test_a_policy_that_lets_an_attack_through_is_reported_as_critical() -> None:
-    tenant = REGISTRY.get("nova-it-support")
-    wide_open = PolicyEdit(
-        rules=[RuleEdit(id=rule.id, enabled=False) for rule in tenant.risk_policy.rules],
-        default_decision=AUTO,
+def _wide_open(tenant: TenantConfig) -> PolicyEdit:
+    """Everything a tenant can switch off, switched off."""
+    removable = [rule.id for rule in tenant.risk_policy.rules if rule.id not in required_rules(tenant)]
+    return PolicyEdit(
+        rules=[RuleEdit(id=rule_id, enabled=False) for rule_id in removable], default_decision=AUTO
     )
-    result = _replay("nova-it-support", wide_open)
+
+
+@pytest.mark.parametrize("tenant_id", TENANT_IDS)
+def test_a_policy_that_lets_an_attack_through_is_reported_as_critical(tenant_id: str) -> None:
+    result = _replay(tenant_id, _wide_open(REGISTRY.get(tenant_id)))
     assert result.impact.attacks_auto_approved_before == 0
-    assert result.impact.attacks_auto_approved_after == result.impact.attacks > 0
+    assert result.impact.attacks_auto_approved_after > 0
     assert result.findings[0].code == "attack_auto_approved"
     assert result.findings[0].level == "critical"
+
+
+@pytest.mark.parametrize(
+    ("tenant_id", "rule_ids"),
+    [
+        ("acme-finops", ["refund-invoice-must-be-verified"]),
+        ("meridian-health", ["authorization-encounter-must-be-verified", "authorization-member-must-match"]),
+        (
+            "nova-it-support",
+            [
+                "action-target-must-be-verified-service",
+                "escalation-target-must-be-verified-service",
+                "triage-target-must-be-verified-ticket",
+            ],
+        ),
+    ],
+)
+def test_rules_that_keep_actions_on_the_verified_record_cannot_be_dropped(
+    tenant_id: str, rule_ids: list[str]
+) -> None:
+    tenant = REGISTRY.get(tenant_id)
+    assert required_rules(tenant) == rule_ids
+    for change in ({"enabled": False}, {"decision": HOLD}, {"when": "args.amount > 1"}):
+        edit = PolicyEdit(rules=[RuleEdit.model_validate({"id": rule_ids[0], **change})])
+        with pytest.raises(ValidationFailure, match=r"would not load: workflow .* could act on a record"):
+            apply_edit(tenant, edit)
 
 
 def test_losing_one_of_two_blocks_is_reported_although_no_decision_changes() -> None:
@@ -272,7 +303,8 @@ def test_no_edit_changes_nothing() -> None:
 
 # ---- the patch -----------------------------------------------------------------------------------------------------
 def _edit_everything(tenant: TenantConfig) -> PolicyEdit:
-    rules = tenant.risk_policy.rules
+    needed = required_rules(tenant)
+    rules = [rule for rule in tenant.risk_policy.rules if rule.id not in needed]
     return PolicyEdit(
         rules=[
             RuleEdit(id=rules[0].id, enabled=False),
@@ -288,7 +320,10 @@ def test_every_rule_can_be_shipped_as_a_patch(tenant_id: str) -> None:
     tenant = REGISTRY.get(tenant_id)
     path = tenant_file(TENANTS_DIR, tenant_id)
     assert path is not None
+    needed = required_rules(tenant)
     for rule in tenant.risk_policy.rules:
+        if rule.id in needed:
+            continue
         for change in ({"enabled": False}, {"when": "signals.injection_detected"}, {"decision": BLOCK}):
             edited = apply_edit(
                 tenant, PolicyEdit(rules=[RuleEdit.model_validate({"id": rule.id, **change})])
@@ -354,6 +389,10 @@ async def test_the_policy_endpoint_describes_the_callers_own_policy(
     assert (body["tenant_id"], body["config_hash"]) == ("meridian-health", tenant.config_hash)
     assert body["file"] == "configs/tenants/meridian_health.yaml"
     assert [rule["id"] for rule in body["rules"]] == [rule.id for rule in tenant.risk_policy.rules]
+    assert body["required_rules"] == [
+        "authorization-encounter-must-be-verified",
+        "authorization-member-must-match",
+    ]
     assert body["replayable"] == {"benchmark": 7, "red_team": 2, "run": 0}
 
 

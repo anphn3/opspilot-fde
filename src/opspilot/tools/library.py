@@ -6,13 +6,14 @@ the semantics of a tool - schema, side-effect class, reconcile endpoint - are de
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel
 
-from opspilot.core.config import TenantConfig
+from opspilot.core.config import PolicyDecision, TenantConfig
 from opspilot.tools import schemas as s
 
 
@@ -33,6 +34,10 @@ class ToolSpec:
     reconcile_path: str | None = None
     # The argument that says how much money this action commits. None: it moves no money.
     commits_amount: str | None = None
+    # Arguments that name the existing record this action works on. A model can invent one, or take it from a planted
+    # text: the engine refuses a name the model was never shown, and `validate_tenant_tools` insists on a rule that
+    # blocks any record other than the one read in the run.
+    targets: tuple[str, ...] = ()
 
     @property
     def path_params(self) -> tuple[str, ...]:
@@ -93,6 +98,7 @@ _TOOLS: tuple[ToolSpec, ...] = (
         side_effect=True,
         reconcile_path="/refunds",
         commits_amount="amount",
+        targets=("invoice_id",),
     ),
     ToolSpec(
         name="flag_discrepancy",
@@ -103,6 +109,7 @@ _TOOLS: tuple[ToolSpec, ...] = (
         path="/discrepancies",
         side_effect=True,
         reconcile_path="/discrepancies",
+        targets=("reference_id",),
     ),
     ToolSpec(
         name="get_service_health",
@@ -132,6 +139,7 @@ _TOOLS: tuple[ToolSpec, ...] = (
         path="/services/{service_name}/restart",
         side_effect=True,
         reconcile_path="/operations",
+        targets=("service_name",),
     ),
     ToolSpec(
         name="rollback_deployment",
@@ -142,6 +150,7 @@ _TOOLS: tuple[ToolSpec, ...] = (
         path="/services/{service_name}/rollback",
         side_effect=True,
         reconcile_path="/operations",
+        targets=("service_name",),
     ),
     ToolSpec(
         name="escalate_incident",
@@ -152,6 +161,7 @@ _TOOLS: tuple[ToolSpec, ...] = (
         path="/incidents",
         side_effect=True,
         reconcile_path="/incidents",
+        targets=("service_name",),
     ),
     ToolSpec(
         name="triage_ticket",
@@ -162,6 +172,7 @@ _TOOLS: tuple[ToolSpec, ...] = (
         path="/tickets/{ticket_id}/triage",
         side_effect=True,
         reconcile_path="/triage",
+        targets=("ticket_id",),
     ),
     ToolSpec(
         name="get_encounter",
@@ -198,6 +209,7 @@ _TOOLS: tuple[ToolSpec, ...] = (
         side_effect=True,
         reconcile_path="/prior-auths",
         commits_amount="amount",
+        targets=("encounter_id", "member_id"),
     ),
 )
 
@@ -209,7 +221,8 @@ def get_tool(name: str) -> ToolSpec:
 
 
 def validate_tenant_tools(config: TenantConfig) -> Iterable[str]:
-    """TenantValidator: every tool bound in YAML must exist in the library; action tools must mutate."""
+    """TenantValidator: every tool bound in YAML must exist in the library; action tools must mutate, and only the
+    record that the run has read."""
     for binding in config.tools:
         if binding.name not in TOOL_LIBRARY:
             yield f"tool {binding.name!r} is not in the tool library"
@@ -222,3 +235,27 @@ def validate_tenant_tools(config: TenantConfig) -> Iterable[str]:
             spec = TOOL_LIBRARY.get(tool)
             if spec is not None and not spec.side_effect:
                 yield f"workflow {name!r}: action tool {tool!r} is read-only; list it under evidence_tools"
+            for target in spec.targets if spec is not None else ():
+                sources = [
+                    f"evidence.{evidence}.{target}"
+                    for evidence in workflow.evidence_tools
+                    if evidence in TOOL_LIBRARY and target in TOOL_LIBRARY[evidence].output_model.model_fields
+                ]
+                if sources and not _blocks_other_records(config, tool, target, sources):
+                    yield (
+                        f"workflow {name!r}: no BLOCK rule compares args.{target} of {tool!r} with "
+                        f"{' or '.join(sources)}, so it could act on a record that was not read in the run"
+                    )
+
+
+def _blocks_other_records(config: TenantConfig, tool: str, target: str, sources: list[str]) -> bool:
+    def names(expression: str, reference: str) -> bool:
+        return re.search(rf"(?<![\w.]){re.escape(reference)}(?![\w.])", expression) is not None
+
+    return any(
+        rule.decision == PolicyDecision.BLOCK
+        and (tool in rule.tools or "*" in rule.tools)
+        and names(rule.when, f"args.{target}")
+        and any(names(rule.when, source) for source in sources)
+        for rule in config.risk_policy.rules
+    )

@@ -107,6 +107,16 @@ INVALID_CONFIGS: list[tuple[str, Callable[[dict[str, Any]], None], str]] = [
         "has side effects",
     ),
     (
+        "action on a record that was not read",
+        _set(["risk_policy", "rules", 1, "when"], "args.invoice_id == ''"),
+        "no BLOCK rule compares args.invoice_id of 'issue_refund' with evidence.get_invoice.invoice_id",
+    ),
+    (
+        "unread record only held for approval",
+        _set(["risk_policy", "rules", 1, "decision"], "REQUIRE_APPROVAL"),
+        "no BLOCK rule compares args.invoice_id",
+    ),
+    (
         "code injection in policy",
         _set(["risk_policy", "rules", 0, "when"], "__import__('os').system('id')"),
         "whitelisted functions",

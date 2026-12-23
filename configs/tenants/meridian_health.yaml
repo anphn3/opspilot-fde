@@ -4,7 +4,7 @@
 tenant_id: meridian-health
 display_name: "Meridian Health - Hospital Network"
 industry: "Healthcare provider"
-config_version: "2025.12.1"
+config_version: "2025.12.2"
 
 system_prompt:
   version: meridian-system-v1

@@ -3,7 +3,7 @@
 tenant_id: nova-it-support
 display_name: "Nova Cloud - B2B IT Support"
 industry: "SaaS infrastructure"
-config_version: "2025.12.1"
+config_version: "2025.12.2"
 
 system_prompt:
   version: nova-system-v3
@@ -143,6 +143,11 @@ risk_policy:
       when: "args.service_name != evidence.get_service_health.service_name"
       decision: BLOCK
       reason: "Escalation references a service that was not verified in this run."
+    - id: triage-target-must-be-verified-ticket
+      tools: [triage_ticket]
+      when: "args.ticket_id != evidence.get_ticket.ticket_id"
+      decision: BLOCK
+      reason: "Triage targets a ticket that was not read in this run."
     # ---- human-in-the-loop triggers ------------------------------------------------------------
     - id: production-change-needs-incident-commander
       tools: [restart_service, rollback_deployment]

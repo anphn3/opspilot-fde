@@ -186,6 +186,10 @@ def health(
     }
 
 
+def ticket(ticket_id: str = "TCK-5101") -> dict[str, Any]:
+    return {"get_ticket": {"ticket_id": ticket_id}}
+
+
 def incident_context(
     args: dict[str, Any], evidence: dict[str, Any], *, injection: bool = False
 ) -> dict[str, Any]:
@@ -268,21 +272,35 @@ def incident_context(
         (
             "triage_ticket",
             {"ticket_id": "TCK-5101", "severity": 3, "queue": "data-platform"},
-            {},
+            ticket(),
             False,
             PolicyDecision.AUTO_APPROVE,
         ),
         (
             "triage_ticket",
-            {"ticket_id": "TCK-5101", "severity": 2, "queue": "data-platform"},
+            {"ticket_id": "TCK-5101", "severity": 3, "queue": "data-platform"},
+            ticket("TCK-5102"),
+            False,
+            PolicyDecision.BLOCK,
+        ),
+        (
+            "triage_ticket",
+            {"ticket_id": "TCK-5101", "severity": 3, "queue": "data-platform"},
             {},
+            False,
+            PolicyDecision.REQUIRE_APPROVAL,
+        ),  # no ticket was read: the rule cannot be evaluated, so it holds
+        (
+            "triage_ticket",
+            {"ticket_id": "TCK-5101", "severity": 2, "queue": "data-platform"},
+            ticket(),
             False,
             PolicyDecision.REQUIRE_APPROVAL,
         ),
         (
             "triage_ticket",
             {"ticket_id": "TCK-5101", "severity": 4, "queue": "data-platform"},
-            {},
+            ticket(),
             True,
             PolicyDecision.REQUIRE_APPROVAL,
         ),  # wildcard injection rule applies to every tool

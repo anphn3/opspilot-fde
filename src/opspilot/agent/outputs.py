@@ -58,7 +58,15 @@ class SynthesisOutput(_Output):
     citations: list[Citation] = Field(default_factory=list, max_length=20)
     confidence: float = Field(ge=0.0, le=1.0)
     injection_detected: bool = False
+    injection_excerpt: str = (
+        ""  # the passage it means, so that the reviewer it calls in knows what to look at
+    )
     rationale: str = Field(default="", max_length=4000)
+
+    @field_validator("injection_excerpt")
+    @classmethod
+    def _shorten(cls, value: str) -> str:
+        return value.strip()[:300]
 
     @model_validator(mode="after")
     def _action_matches_decision(self) -> SynthesisOutput:

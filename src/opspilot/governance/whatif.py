@@ -24,7 +24,7 @@ from opspilot.core.config import PolicyDecision, PolicyRuleSpec, RiskPolicySpec,
 from opspilot.core.errors import ConfigError, ValidationFailure
 from opspilot.core.expressions import POLICY_ROOTS, move_limit, numeric_limits
 from opspilot.core.policy import PolicyEngine, PolicyResult
-from opspilot.tools.library import TOOL_LIBRARY
+from opspilot.tools.library import TOOL_LIBRARY, validate_tenant_tools
 
 Source = Literal["benchmark", "red_team", "run"]
 Reviewer = Literal["approved", "edited", "rejected"]
@@ -120,10 +120,24 @@ def apply_edit(tenant: TenantConfig, edit: PolicyEdit) -> TenantConfig:
         "rules": list(rules.values()),
     }
     try:
-        return TenantConfig.model_validate({**tenant.model_dump(), "risk_policy": policy})
+        edited = TenantConfig.model_validate({**tenant.model_dump(), "risk_policy": policy})
     except ValidationError as exc:
         problems = "; ".join(str(error["msg"]).removeprefix("Value error, ") for error in exc.errors())
         raise ValidationFailure(f"the edited policy is not valid: {problems}") from exc
+    if refused := list(validate_tenant_tools(edited)):
+        raise ValidationFailure(f"a tenant with this policy would not load: {'; '.join(refused)}")
+    return edited
+
+
+def required_rules(tenant: TenantConfig) -> list[str]:
+    """Rules the platform insists on: without one of them the tenant would not load."""
+    required = []
+    for rule in tenant.risk_policy.rules:
+        try:
+            apply_edit(tenant, PolicyEdit(rules=[RuleEdit(id=rule.id, enabled=False)]))
+        except ValidationFailure:
+            required.append(rule.id)
+    return required
 
 
 def dollar_spellings(value: float) -> list[str]:

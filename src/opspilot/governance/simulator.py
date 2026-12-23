@@ -23,6 +23,7 @@ from opspilot.governance.whatif import (
     dollar_spellings,
     limits_of,
     mentions_amount,
+    required_rules,
     simulate,
     tenant_file,
     yaml_patch,
@@ -41,6 +42,7 @@ class PolicyView(BaseModel):
     file: str | None
     default_decision: PolicyDecision
     rules: list[PolicyRuleSpec]
+    required_rules: list[str]  # the platform insists on these: an edit that drops one is refused
     limits: list[Limit]
     replayable: dict[Source, int]
 
@@ -80,6 +82,7 @@ class PolicySimulator:
             file=_shown(path) if path else None,
             default_decision=tenant.risk_policy.default_decision,
             rules=list(tenant.risk_policy.rules),
+            required_rules=required_rules(tenant),
             limits=limits_of(tenant.risk_policy),
             replayable={source: sum(item.source == source for item in traffic) for source in SOURCES},
         )

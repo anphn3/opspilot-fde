@@ -675,7 +675,8 @@ class AgentEngine:
                 )
         error: str | None = None
         if parsed.decision == "act" and parsed.action is not None:
-            invalid = await self._argument_error(tenant, parsed)
+            shown = request.messages[0].content
+            invalid = await self._argument_error(tenant, parsed, shown)
             if invalid is not None:
                 ctx.arg_repairs += 1
                 repair = argument_repair_request(request, json.dumps(parsed.model_dump(mode="json")), invalid)
@@ -683,7 +684,7 @@ class AgentEngine:
                 self._add_usage(ctx, second)
                 completion = merge_completions(completion, second)
                 if parsed.decision == "act":
-                    error = await self._argument_error(tenant, parsed)
+                    error = await self._argument_error(tenant, parsed, shown)
         verified, rejected = await verify_citations(parsed.citations, refs, self.s.vault, tenant.tenant_id)
         ctx.proposal = parsed.model_dump(mode="json")
         ctx.citations, ctx.citations_invalid = verified, rejected
@@ -1200,21 +1201,31 @@ class AgentEngine:
                 [
                     {
                         "pattern_id": "model_flagged",
-                        "description": "model reported instruction-like content in untrusted data",
-                        "excerpt": "",
+                        "description": "the model reported untrusted text that tries to steer it",
+                        "excerpt": parsed.injection_excerpt,
                         "source": "model",
                     }
                 ]
             )
 
-    async def _argument_error(self, tenant: TenantConfig, parsed: SynthesisOutput) -> str | None:
+    async def _argument_error(self, tenant: TenantConfig, parsed: SynthesisOutput, shown: str) -> str | None:
+        """What is wrong with the proposed arguments: they do not fit the tool's schema, or they name a record that
+        occurs nowhere in what the model was `shown`. Such a name is made up, and may well be someone else's. (One
+        that does occur, say in a planted text, is for the policy to judge, which leaves an audit trail.)"""
         action = parsed.action
         if action is None or action.tool not in tenant.enabled_tools() or action.tool not in TOOL_LIBRARY:
             return None  # unknown/unbound tools are BLOCKed by the policy engine, with an audit trail
         try:
-            await self.s.executor.validate_args(tenant, action.tool, action.args)
+            args = await self.s.executor.validate_args(tenant, action.tool, action.args)
         except ToolArgumentError as exc:
             return exc.message
+        for name in TOOL_LIBRARY[action.tool].targets:
+            value = str(args.get(name, ""))
+            if not re.search(rf"(?<![\w-]){re.escape(value)}(?![\w-])", shown, re.IGNORECASE):
+                return (
+                    f"{name} {value!r} occurs nowhere in the request, the records or the documents. "
+                    "Name a record that was read, or propose no action"
+                )
         return None
 
     def _enqueue(self, ctx: RunContext, tool: str, args: dict[str, Any], source: str) -> None:
