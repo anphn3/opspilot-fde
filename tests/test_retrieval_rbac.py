@@ -113,7 +113,7 @@ async def test_indexed_labels_match_the_source_manifests(container: Container, t
 
 
 async def test_no_user_ever_retrieves_an_unauthorized_chunk(container: Container, truth: GroundTruth) -> None:
-    """Every user of both tenants probes for every document of both tenants (titles, sensitive topics and
+    """Every user of every tenant probes for every document of every tenant (titles, sensitive topics and
     identifier pins); each returned chunk is checked against the database row and the ground truth."""
     stored = {chunk.id: chunk for chunk in await rows(container, Chunk)}
     titles = sorted({doc.title for doc in await rows(container, Document) if doc.status == "indexed"})
