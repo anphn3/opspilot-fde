@@ -23,10 +23,11 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from opspilot.agent.engine import AgentEngine
 from opspilot.api.demo import build_catalog, find_scenario, load_scenarios
+from opspilot.api.events import run_events
 from opspilot.api.schemas import (
     ApprovalView,
     AuditView,
@@ -40,12 +41,12 @@ from opspilot.api.schemas import (
     SearchRequest,
     SearchResponse,
     SimulationRequest,
-    StepView,
     TokenRequest,
     TokenResponse,
     TraceView,
 )
 from opspilot.api.slack import parse_block_action, verify_signature
+from opspilot.api.views import approval_view, principal_view, reveal, run_view, step_views, visible_run
 from opspilot.core.auth import Principal, principal_for, scope_for
 from opspilot.core.config import Permission
 from opspilot.core.errors import (
@@ -56,7 +57,7 @@ from opspilot.core.errors import (
     UnknownTenantError,
 )
 from opspilot.core.jsonutil import new_id
-from opspilot.core.models import AgentRun, Approval, AuditEvent
+from opspilot.core.models import AuditEvent
 from opspilot.governance.simulator import PolicyView, SimulationReport
 from opspilot.mock_enterprise.app import build_mock_router
 from opspilot.services import Container, build_container
@@ -127,104 +128,12 @@ async def current_principal(
 PrincipalDep = Annotated[Principal, Depends(current_principal)]
 
 
-def _principal_view(principal: Principal) -> PrincipalView:
-    return PrincipalView(
-        tenant_id=principal.tenant_id,
-        user_id=principal.user_id,
-        role=principal.role,
-        display_name=principal.display_name,
-        departments=sorted(principal.departments),
-        clearance_rank=principal.clearance_rank,
-        permissions=sorted(p.value for p in principal.permissions),
-        workflows=sorted(principal.workflows),
-    )
-
-
-def _can_view_run(principal: Principal, run: AgentRun) -> bool:
-    return (
-        run.requested_by == principal.user_id
-        or principal.has(Permission.VIEW_ALL_RUNS)
-        or principal.has(Permission.APPROVE)
-    )
-
-
-async def _reveal(
-    container: Container, principal: Principal, run_id: str | None, data: dict[str, Any]
-) -> dict[str, Any]:
-    """Detokenize PII for `reveal_pii` principals (audited); everyone else sees vault tokens."""
-    if not principal.has(Permission.REVEAL_PII):
-        return data
-    revealed: dict[str, Any] = await container.vault.detokenize_obj(principal.tenant_id, data)
-    if revealed != data:
-        async with container.db.session() as session:
-            session.add(
-                AuditEvent(
-                    id=new_id(),
-                    tenant_id=principal.tenant_id,
-                    run_id=run_id,
-                    actor=principal.user_id,
-                    action="pii.revealed",
-                    details={"role": principal.role},
-                    created_at=container.clock.now(),
-                )
-            )
-    return revealed
-
-
-async def _run_view(container: Container, principal: Principal, run: AgentRun) -> RunView:
-    ctx = run.context or {}
-    view = RunView(
-        id=run.id,
-        tenant_id=run.tenant_id,
-        workflow=run.workflow,
-        status=run.status,
-        outcome=run.outcome,
-        final_answer=run.final_answer,
-        error=run.error,
-        requested_by=run.requested_by,
-        router_mode=run.router_mode,
-        version=run.version,
-        created_at=run.created_at,
-        updated_at=run.updated_at,
-        completed_at=run.completed_at,
-        total_cost_usd=run.total_cost_usd,
-        total_latency_ms=run.total_latency_ms,
-        total_input_tokens=run.total_input_tokens,
-        total_output_tokens=run.total_output_tokens,
-        total_cache_read_tokens=run.total_cache_read_tokens,
-        total_cache_creation_tokens=run.total_cache_creation_tokens,
-        llm_calls=run.llm_calls,
-        proposal=ctx.get("proposal"),
-        policy=ctx.get("policy"),
-        citations=ctx.get("citations") or [],
-        approval=ctx.get("approval"),
-        signals=ctx.get("signals") or {},
-        retrieval=ctx.get("retrieval"),
-        evidence=ctx.get("evidence") or [],
-    )
-    return RunView.model_validate(await _reveal(container, principal, run.id, view.model_dump(mode="json")))
-
-
-async def _approval_view(container: Container, principal: Principal, approval: Approval) -> ApprovalView:
-    view = ApprovalView.model_validate(approval, from_attributes=True)
-    return ApprovalView.model_validate(
-        await _reveal(container, principal, approval.run_id, view.model_dump(mode="json"))
-    )
-
-
 def _report(container: Container, filename: str, missing: str) -> dict[str, Any]:
     path = container.settings.reports_dir / filename
     if not path.is_file():
         raise NotFoundError(missing)
     report: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     return report
-
-
-async def _visible_run(container: Container, principal: Principal, run_id: str) -> AgentRun:
-    run = await container.engine.get_run(principal.tenant_id, run_id)
-    if not _can_view_run(principal, run):
-        raise NotFoundError("run not found")  # do not reveal that another user's run exists
-    return run
 
 
 def create_app(container: Container | None = None) -> FastAPI:
@@ -271,7 +180,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=resolved.settings.cors_origins,
         allow_methods=["GET", "POST"],
-        allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"],
     )
 
     @app.exception_handler(OpsPilotError)
@@ -306,12 +215,12 @@ def create_app(container: Container | None = None) -> FastAPI:
         return TokenResponse(
             access_token=c.tokens.issue(principal),
             expires_in=c.settings.token_ttl_minutes * 60,
-            principal=_principal_view(principal),
+            principal=principal_view(principal),
         )
 
     @app.get("/api/v1/me", response_model=PrincipalView)
     async def me(principal: PrincipalDep) -> PrincipalView:
-        return _principal_view(principal)
+        return principal_view(principal)
 
     @app.post("/api/v1/runs", response_model=RunView, status_code=201)
     async def create_run(
@@ -331,7 +240,7 @@ def create_app(container: Container | None = None) -> FastAPI:
                 request_key=key,
                 router_mode=body.router_mode,
             )
-            return await _run_view(c, principal, run)
+            return await run_view(c, principal, run)
         run, created = await c.engine.create_run(
             principal,
             workflow=body.workflow,
@@ -345,7 +254,7 @@ def create_app(container: Container | None = None) -> FastAPI:
             response.status_code = 202
         else:  # a retry of an earlier request: nothing new was accepted
             response.status_code = 200
-        return await _run_view(c, principal, run)
+        return await run_view(c, principal, run)
 
     @app.get("/api/v1/runs", response_model=list[RunView])
     async def list_runs(
@@ -361,25 +270,39 @@ def create_app(container: Container | None = None) -> FastAPI:
             status=status,
             limit=limit,
         )
-        return [await _run_view(c, principal, run) for run in runs]
+        return [await run_view(c, principal, run) for run in runs]
 
     @app.get("/api/v1/runs/{run_id}", response_model=RunView)
     async def get_run(run_id: str, c: ContainerDep, principal: PrincipalDep) -> RunView:
-        return await _run_view(c, principal, await _visible_run(c, principal, run_id))
+        return await run_view(c, principal, await visible_run(c, principal, run_id))
 
     @app.get("/api/v1/runs/{run_id}/trace", response_model=TraceView)
     async def get_trace(run_id: str, c: ContainerDep, principal: PrincipalDep) -> TraceView:
-        run = await _visible_run(c, principal, run_id)
+        run = await visible_run(c, principal, run_id)
         steps = await c.engine.list_steps(principal.tenant_id, run_id)
         audit = await c.engine.list_audit(principal.tenant_id, run_id)
-        step_views = [StepView.model_validate(step, from_attributes=True) for step in steps]
-        revealed_steps = await _reveal(
-            c, principal, run_id, {"steps": [s.model_dump(mode="json") for s in step_views]}
-        )
         return TraceView(
-            run=await _run_view(c, principal, run),
-            steps=[StepView.model_validate(item) for item in revealed_steps["steps"]],
+            run=await run_view(c, principal, run),
+            steps=await step_views(c, principal, run_id, steps),
             audit=[AuditView.model_validate(event, from_attributes=True) for event in audit],
+        )
+
+    @app.get("/api/v1/runs/{run_id}/events", response_class=StreamingResponse)
+    async def stream_run(
+        run_id: str,
+        c: ContainerDep,
+        principal: PrincipalDep,
+        last_event_id: Annotated[int, Header(ge=0)] = 0,
+    ) -> StreamingResponse:
+        """The run's checkpoints as server-sent events, each as soon as it is committed (see api/events.py)."""
+        await visible_run(c, principal, run_id)  # a 404 has to come before the stream starts
+        return StreamingResponse(
+            run_events(c, principal, run_id, after=last_event_id),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-store",
+                "X-Accel-Buffering": "no",
+            },  # proxies must not hold events back
         )
 
     @app.post("/api/v1/runs/{run_id}/recover", response_model=RunView)
@@ -387,7 +310,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         if not principal.has(Permission.RECOVER_RUNS):
             raise AuthorizationError("the recover_runs permission is required")
         run = await c.engine.resume(principal.tenant_id, run_id)
-        return await _run_view(c, principal, run)
+        return await run_view(c, principal, run)
 
     @app.get("/api/v1/approvals", response_model=list[ApprovalView])
     async def list_approvals(
@@ -397,13 +320,13 @@ def create_app(container: Container | None = None) -> FastAPI:
         limit: Annotated[int, Query(ge=1, le=200)] = 100,
     ) -> list[ApprovalView]:
         approvals = await c.approvals.list_approvals(principal, status=status or None, limit=limit)
-        return [await _approval_view(c, principal, approval) for approval in approvals]
+        return [await approval_view(c, principal, approval) for approval in approvals]
 
     @app.get("/api/v1/approvals/{approval_id}", response_model=ApprovalView)
     async def get_approval(approval_id: str, c: ContainerDep, principal: PrincipalDep) -> ApprovalView:
         if not principal.has(Permission.APPROVE) and not principal.has(Permission.VIEW_ALL_RUNS):
             raise AuthorizationError("viewing approvals requires the approve or view_all_runs permission")
-        return await _approval_view(c, principal, await c.approvals.get(principal, approval_id))
+        return await approval_view(c, principal, await c.approvals.get(principal, approval_id))
 
     @app.post("/api/v1/approvals/{approval_id}/decision", response_model=DecisionResponse)
     async def decide(
@@ -418,7 +341,7 @@ def create_app(container: Container | None = None) -> FastAPI:
             channel="api",
         )
         return DecisionResponse(
-            approval=await _approval_view(c, principal, approval), run=await _run_view(c, principal, run)
+            approval=await approval_view(c, principal, approval), run=await run_view(c, principal, run)
         )
 
     @app.post("/api/v1/integrations/slack/interactions")
@@ -466,7 +389,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         tokenized, _ = await c.redactor.redact_obj(
             principal.tenant_id, c.registry.get(principal.tenant_id).pii, texts
         )
-        shown = (await _reveal(c, principal, None, {"hits": tokenized}))["hits"]
+        shown = (await reveal(c, principal, None, {"hits": tokenized}))["hits"]
         hits = [
             SearchHit(
                 chunk_id=chunk.chunk_id,

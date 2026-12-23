@@ -44,6 +44,7 @@ from opspilot.agent.hooks import FaultHooks
 from opspilot.agent.notifier import ApprovalNotifier
 from opspilot.agent.outputs import PlanOutput, SynthesisOutput
 from opspilot.agent.prompts import argument_repair_request, plan_request, synthesis_request
+from opspilot.agent.signal import CheckpointSignal
 from opspilot.agent.states import TERMINAL, RunState, ensure_transition
 from opspilot.core.auth import Principal, principal_for, scope_for
 from opspilot.core.clock import Clock
@@ -115,6 +116,7 @@ class EngineServices:
     notifier: ApprovalNotifier
     clock: Clock
     leases: EntityLeases
+    signal: CheckpointSignal = field(default_factory=CheckpointSignal)
 
 
 def merge_completions(first: RoutedCompletion, second: RoutedCompletion) -> RoutedCompletion:
@@ -307,15 +309,24 @@ class AgentEngine:
             raise NotFoundError("run not found")
         return run
 
-    async def list_steps(self, tenant_id: str, run_id: str) -> list[AgentStep]:
+    async def list_steps(self, tenant_id: str, run_id: str, *, after: int = 0) -> list[AgentStep]:
+        """The run's checkpoints in order; `after` skips those up to that sequence number."""
         await self.get_run(tenant_id, run_id)
         async with self.s.db.read_session() as session:
             rows = await session.execute(
                 select(AgentStep)
-                .where(AgentStep.run_id == run_id, AgentStep.tenant_id == tenant_id)
+                .where(AgentStep.run_id == run_id, AgentStep.tenant_id == tenant_id, AgentStep.seq > after)
                 .order_by(AgentStep.seq)
             )
             return list(rows.scalars().all())
+
+    async def run_version(self, tenant_id: str, run_id: str) -> int | None:
+        """Moves with every checkpoint: the cheapest way to see whether a run changed."""
+        async with self.s.db.read_session() as session:
+            version: int | None = await session.scalar(
+                select(AgentRun.version).where(AgentRun.id == run_id, AgentRun.tenant_id == tenant_id)
+            )
+        return version
 
     async def list_runs(
         self, tenant_id: str, *, requested_by: str | None = None, status: str | None = None, limit: int = 50
@@ -1061,6 +1072,7 @@ class AgentEngine:
                     raise StaleRunVersionError(f"run {run.id} moved past version {run.version}")
         except IntegrityError as exc:
             raise StaleRunVersionError(f"step {record.step_key!r} already recorded for run {run.id}") from exc
+        self.s.signal.notify(run.id)
 
     async def _park(self, run: AgentRun, ctx: RunContext, message: str) -> None:
         """Leave the run at its last checkpoint with an error. The step will be redone from there, so nothing the
@@ -1078,6 +1090,7 @@ class AgentEngine:
                     **_total_columns(ctx.totals),
                 )
             )
+        self.s.signal.notify(run.id)
 
     async def _fail(self, run: AgentRun, ctx: RunContext, state: RunState, exc: Exception) -> None:
         latest = await self.get_run(run.tenant_id, run.id)
