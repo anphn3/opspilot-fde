@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { ApiError, apiFetch } from "./api";
+import { ApiError, apiFetch, apiRequest, readJson } from "./api";
 import { phrase } from "./format";
 import type { Catalog, CatalogTenant, CatalogUser, Principal, TokenResponse } from "./types";
 
@@ -33,6 +33,7 @@ interface CallInit {
   method?: "GET" | "POST";
   body?: unknown;
   signal?: AbortSignal;
+  headers?: Record<string, string>;
 }
 
 /** loading: catalog or token on its way; ready: signed in; failed: the catalog or the sign-in failed (see TopNav). */
@@ -51,6 +52,8 @@ interface SessionContextValue {
   /** Repeats the last sign-in attempt (null before the first one). */
   retrySignIn: (() => void) | null;
   call: <T>(path: string, init?: CallInit) => Promise<T>;
+  /** Like `call`, but hands over the response itself: event streams and file downloads. */
+  request: (path: string, init?: CallInit) => Promise<Response>;
   tenant: CatalogTenant | null;
   user: CatalogUser | null;
   can: (permission: string) => boolean;
@@ -157,25 +160,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (tenantId && userId) void signIn(tenantId, userId).catch(() => undefined);
   }, [catalog, signIn]);
 
-  const call = useCallback(
-    async <T,>(path: string, init: CallInit = {}): Promise<T> => {
+  const request = useCallback(
+    async (path: string, init: CallInit = {}): Promise<Response> => {
       let current = sessionRef.current;
       if (!current) throw new ApiError(401, "unauthenticated", "Pick a persona first.");
       if (current.expiresAt - Date.now() < REFRESH_MARGIN_MS) {
         current = await signIn(current.tenantId, current.userId);
       }
       try {
-        return await apiFetch<T>(path, { ...init, token: current.token });
+        return await apiRequest(path, { ...init, token: current.token });
       } catch (error) {
         // A token minted before an API restart with a new AUTH_SECRET: re-issue once and retry.
         if (error instanceof ApiError && error.status === 401) {
           const renewed = await signIn(current.tenantId, current.userId);
-          return apiFetch<T>(path, { ...init, token: renewed.token });
+          return apiRequest(path, { ...init, token: renewed.token });
         }
         throw error;
       }
     },
     [signIn],
+  );
+  const call = useCallback(
+    async <T,>(path: string, init: CallInit = {}): Promise<T> => readJson<T>(await request(path, init)),
+    [request],
   );
 
   const tenant = useMemo(
@@ -214,11 +221,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       signIn,
       retrySignIn,
       call,
+      request,
       tenant,
       user,
       can,
     }),
-    [catalog, catalogError, catalogLoading, session, sessionStatus, signingIn, authError, signIn, retrySignIn, call, tenant, user, can],
+    [catalog, catalogError, catalogLoading, session, sessionStatus, signingIn, authError, signIn, retrySignIn, call, request, tenant, user, can],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

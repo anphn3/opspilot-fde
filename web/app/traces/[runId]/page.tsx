@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 
+import { AuditPacket } from "@/components/AuditPacket";
 import { BarList, ChartCard, DataTable, Legend, TickLabels, hoverProps, niceTicks, useTip } from "@/components/charts";
 import { Icon } from "@/components/Icon";
 import { AnswerText, Citations, SignalsPanel, stepIcon, stepTitle } from "@/components/run";
@@ -22,10 +23,9 @@ import {
   runStatusLabel,
 } from "@/components/ui";
 import { dateTime, humanize, ms, msTick, num, usd } from "@/lib/format";
+import { useRunTrace } from "@/lib/runTrace";
 import { displayName, useSession } from "@/lib/session";
-import { ACTIVE_STATUSES, type StepView, type TraceView } from "@/lib/types";
-
-const POLL_MS = 600;
+import type { StepView } from "@/lib/types";
 
 // Bars are shaded by the model tier that ran the step (the validated ordinal gray ramp in globals.css).
 const TIERS = [
@@ -157,6 +157,9 @@ function StepInspector({ step }: { step: StepView }) {
             <Kv label="Tokens in / out">
               {num(step.input_tokens)} / {num(step.output_tokens)}
             </Kv>
+            <Kv label="Prompt cache read / written">
+              {num(step.cache_read_tokens)} / {num(step.cache_creation_tokens)}
+            </Kv>
             <Kv label="Router reason" title={step.route_reason ?? undefined}>
               {step.route_reason ?? "None"}
             </Kv>
@@ -227,35 +230,10 @@ function TraceSkeleton() {
 export default function TraceDetailPage() {
   const params = useParams<{ runId: string }>();
   const runId = params.runId;
-  const { session, sessionStatus, call, catalog } = useSession();
-  const [trace, setTrace] = useState<TraceView | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [pollKey, setPollKey] = useState(0);
-
-  useEffect(() => {
-    if (!session || !runId) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = async () => {
-      try {
-        const next = await call<TraceView>(`/api/v1/runs/${runId}/trace`);
-        if (cancelled) return;
-        setTrace(next);
-        setError(null);
-        if (ACTIVE_STATUSES.has(next.run.status)) timer = setTimeout(tick, POLL_MS);
-      } catch (failure) {
-        if (!cancelled) setError(failure);
-      }
-    };
-    void tick();
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [runId, session, call, pollKey]);
-
+  const { session, sessionStatus, catalog } = useSession();
+  const viewer = session ? `${session.tenantId}/${session.userId}` : "";
+  const { trace, error, retry } = useRunTrace(session ? runId : null, viewer);
   const layout = useMemo(() => placeSteps(trace?.steps ?? []), [trace]);
-  const retry = () => setPollKey((key) => key + 1);
 
   if (!session && sessionStatus === "failed") return <SignedOut />;
   if (error !== null && !trace) {
@@ -299,6 +277,9 @@ export default function TraceDetailPage() {
           <StatusBadge status={run.status} />
           <PolicyBadge decision={run.policy?.decision} />
           {run.outcome && <Mono title="Outcome">{run.outcome}</Mono>}
+          <a href="#audit-packet" className="link inline-flex min-h-6 items-center text-meta sm:ml-auto">
+            Audit packet
+          </a>
         </div>
         <dl className="mt-4 grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-3 lg:grid-cols-[minmax(0,2.2fr)_repeat(4,minmax(0,1fr))]">
           <Kv label="Run ID" title={run.id}>
@@ -319,7 +300,11 @@ export default function TraceDetailPage() {
       <dl className="grid grid-cols-2 gap-y-6 md:grid-cols-3 xl:grid-cols-6">
         <Figure label="Run cost" value={usd(run.total_cost_usd)} note={`${run.llm_calls} LLM call(s)`} />
         <Figure label="Model latency" value={ms(run.total_latency_ms)} note="Sum of LLM step latency" />
-        <Figure label="Tokens in" value={num(run.total_input_tokens)} />
+        <Figure
+          label="Tokens in"
+          value={num(run.total_input_tokens)}
+          note={run.total_cache_read_tokens > 0 ? `${num(run.total_cache_read_tokens)} read from the prompt cache` : undefined}
+        />
         <Figure label="Tokens out" value={num(run.total_output_tokens)} />
         <Figure label="PII tokenized" value={num(redactions)} note="Before any payload left the boundary" />
         <Figure label="Checkpoints" value={num(steps.length)} note="One per committed step" />
@@ -494,6 +479,7 @@ export default function TraceDetailPage() {
               </ul>
             )}
           </Section>
+          <AuditPacket run={run} />
         </div>
       </div>
     </div>

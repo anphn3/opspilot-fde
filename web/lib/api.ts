@@ -22,6 +22,7 @@ interface RequestOptions {
   method?: "GET" | "POST";
   body?: unknown;
   signal?: AbortSignal;
+  headers?: Record<string, string>;
 }
 
 function parse(text: string): unknown {
@@ -56,8 +57,9 @@ function errorFrom(status: number, statusText: string, data: unknown): ApiError 
   return new ApiError(status, `http_${status}`, statusText || `HTTP ${status}`);
 }
 
-export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+/** The raw response, for event streams and downloads. Anything but a 2xx is thrown as an ApiError. */
+export async function apiRequest(path: string, options: RequestOptions = {}): Promise<Response> {
+  const headers: Record<string, string> = { Accept: "application/json", ...options.headers };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
   let response: Response;
@@ -77,10 +79,17 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
       `Cannot reach the OpsPilot API at ${API_URL}. Start it with \`make serve\` or \`docker compose up\`.`,
     );
   }
+  if (!response.ok) throw errorFrom(response.status, response.statusText, parse(await response.text()));
+  return response;
+}
+
+export async function readJson<T>(response: Response): Promise<T> {
   const text = await response.text();
-  const data = text ? parse(text) : null;
-  if (!response.ok) throw errorFrom(response.status, response.statusText, data);
-  return data as T;
+  return (text ? parse(text) : null) as T;
+}
+
+export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return readJson<T>(await apiRequest(path, options));
 }
 
 export function describeError(error: unknown): { title: string; message: string; code: string } {

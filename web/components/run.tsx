@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 
 import { humanize, ms, num, phrase, usd } from "@/lib/format";
+import { displayName, useSession } from "@/lib/session";
 import { ACTIVE_STATUSES, type Citation, type JsonObject, type RunView, type Signals, type StepView } from "@/lib/types";
 
 import { Icon, Spinner, type IconName } from "./Icon";
@@ -54,6 +55,11 @@ export function stepTitle(step: StepView): string {
     default:
       return humanize(step.step_key);
   }
+}
+
+function DecidedBy({ userId }: { userId: string }) {
+  const { catalog, session } = useSession();
+  return <span>Decided by {displayName(catalog, session?.tenantId ?? "", userId)}</span>;
 }
 
 function StepDetail({ step }: { step: StepView }) {
@@ -120,7 +126,7 @@ function StepDetail({ step }: { step: StepView }) {
     );
   }
   if (step.step_type === "hitl") {
-    return <span>{step.approver_id ? `Decided by ${step.approver_id}` : "No decision"}</span>;
+    return step.approver_id ? <DecidedBy userId={step.approver_id} /> : <span>No decision</span>;
   }
   return step.error ? <span>{step.error}</span> : null;
 }

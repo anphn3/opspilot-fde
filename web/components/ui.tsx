@@ -141,7 +141,7 @@ export function Section({
         <header className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
             {title && (
-              <Heading id={headingId} className="text-sm font-semibold text-ink">
+              <Heading id={headingId} className="scroll-mt-20 text-sm font-semibold text-ink">
                 {title}
               </Heading>
             )}
@@ -313,7 +313,7 @@ export function Kv({ label, children, title }: { label: string; children: ReactN
 /** One figure in a strip of figures: no box, a hairline on its left. */
 export function Figure({ label, value, note, size = "md" }: { label: string; value: ReactNode; note?: ReactNode; size?: "md" | "lg" }) {
   return (
-    <div className="min-w-0 border-l border-line pl-4">
+    <div className="min-w-0 border-l border-line px-4">
       <dt className="text-meta text-ink-2">{label}</dt>
       <dd className={`mt-1 font-semibold text-ink ${size === "lg" ? "text-3xl" : "text-2xl"}`}>{value}</dd>
       {note && <dd className="mt-1 text-meta text-ink-2">{note}</dd>}

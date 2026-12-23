@@ -24,10 +24,9 @@ import {
 } from "@/components/ui";
 import { apiFetch } from "@/lib/api";
 import { humanize, num } from "@/lib/format";
+import { useRunTrace } from "@/lib/runTrace";
 import { displayName, useSession } from "@/lib/session";
-import { ACTIVE_STATUSES, type Catalog, type RouterMode, type RunView, type Scenario, type TraceView } from "@/lib/types";
-
-const POLL_MS = 400;
+import { ACTIVE_STATUSES, type Catalog, type RouterMode, type RunView, type Scenario } from "@/lib/types";
 
 const ROUTER_LABEL: Record<string, string> = { routed: "Routed", baseline: "Baseline (frontier)", fast_only: "Fast only" };
 
@@ -193,9 +192,7 @@ export default function ConsolePage() {
   const [text, setText] = useState("");
   const [asOf, setAsOf] = useState("");
   const [routerMode, setRouterMode] = useState<RouterMode>("routed");
-  const [runId, setRunId] = useState<string | null>(null);
-  const [pollKey, setPollKey] = useState(0);
-  const [trace, setTrace] = useState<TraceView | null>(null);
+  const [started, setStarted] = useState<RunView | null>(null);
   const [busy, setBusy] = useState<"preparing" | "starting" | null>(null);
   // The failed action is kept with its error, so Retry repeats exactly what failed.
   const [failure, setFailure] = useState<{ error: unknown; retry: () => void } | null>(null);
@@ -217,35 +214,12 @@ export default function ConsolePage() {
     }
   }, [tenant, session, workflow]);
 
-  // Watch the run's checkpoints land: each poll returns the persisted state machine, not a client guess.
-  useEffect(() => {
-    if (!runId) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = async () => {
-      try {
-        const next = await call<TraceView>(`/api/v1/runs/${runId}/trace`);
-        if (cancelled) return;
-        setTrace(next);
-        if (ACTIVE_STATUSES.has(next.run.status)) timer = setTimeout(tick, POLL_MS);
-      } catch (error) {
-        if (!cancelled) {
-          setFailure({
-            error,
-            retry: () => {
-              setFailure(null);
-              setPollKey((key) => key + 1);
-            },
-          });
-        }
-      }
-    };
-    void tick();
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [runId, pollKey, call]);
+  // Checkpoints as the server commits them, never a client guess. Until the first ones are here, the accepted run.
+  const followed = useRunTrace(started?.id ?? null);
+  const trace = useMemo(() => {
+    if (!started) return null;
+    return followed.trace?.run.id === started.id ? followed.trace : { run: started, steps: [], audit: [] };
+  }, [started, followed.trace]);
 
   async function pickPreset(preset: Scenario) {
     setFailure(null);
@@ -264,8 +238,7 @@ export default function ConsolePage() {
       setText(preset.text);
       setAsOf(preset.as_of_date ?? "");
       setRouterMode("routed");
-      setRunId(null);
-      setTrace(null);
+      setStarted(null);
       setNotice(
         `Signed in as ${displayName(catalog, preset.tenant_id, preset.user_id)}.` +
           (catalog?.mock_enterprise ? " The tenant's mock systems of record were reset to this preset's fixtures." : ""),
@@ -280,13 +253,12 @@ export default function ConsolePage() {
   async function startRun(promptText: string = text) {
     setFailure(null);
     setBusy("starting");
-    setTrace(null);
+    setStarted(null);
     try {
       const run = await call<RunView>("/api/v1/runs", {
         body: { workflow, text: promptText, as_of_date: asOf || null, router_mode: routerMode, wait: false },
       });
-      setTrace({ run, steps: [], audit: [] });
-      setRunId(run.id);
+      setStarted(run);
     } catch (error) {
       setFailure({ error, retry: () => void startRun(promptText) });
     } finally {
@@ -449,12 +421,19 @@ export default function ConsolePage() {
                   <ErrorNotice error={failure.error} onRetry={failure.retry} />
                 </div>
               )}
+              {followed.error !== null && (
+                <div className="mt-4">
+                  <ErrorNotice error={followed.error} onRetry={followed.retry} />
+                </div>
+              )}
             </Section>
             <Section
               title="Checkpoints"
               meta={
                 run
-                  ? `Run ${run.id.slice(0, 8)}, version ${run.version}. Each row is a durable checkpoint.`
+                  ? `Run ${run.id.slice(0, 8)}, version ${run.version}. Each row is a durable checkpoint, ${
+                      followed.delivery === "stream" ? "streamed as it commits." : "polled because the event stream cannot be read."
+                    }`
                   : "Rows appear as the state machine commits each checkpoint."
               }
             >

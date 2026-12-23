@@ -212,6 +212,9 @@ export interface RunView {
   total_latency_ms: number;
   total_input_tokens: number;
   total_output_tokens: number;
+  /** Parts of the input tokens: read from and written to the provider's prompt cache. */
+  total_cache_read_tokens: number;
+  total_cache_creation_tokens: number;
   llm_calls: number;
   proposal: Proposal | null;
   policy: PolicyResult | null;
@@ -252,6 +255,8 @@ export interface StepView {
   latency_ms: number;
   input_tokens: number;
   output_tokens: number;
+  cache_read_tokens: number;
+  cache_creation_tokens: number;
   cost_usd: number;
   llm_calls: number;
   fallback_used: boolean;
@@ -310,6 +315,109 @@ export interface ApprovalView {
 export interface DecisionResponse {
   approval: ApprovalView;
   run: RunView;
+}
+
+// ---- audit packets (src/opspilot/governance/audit_packet.py) -------------------------------------------------
+export interface PacketVerdict {
+  status: "authentic" | "altered" | "not_issued";
+  detail: string;
+  run_id: string | null;
+  checksum: string | null;
+  issued_at: string | null;
+  issued_by: string | null;
+  checkpoints: { status: "intact" | "broken" | "unsealed"; steps: number; broken_at: string | null } | null;
+}
+
+// ---- policy what-if (src/opspilot/governance/simulator.py, whatif.py) ----------------------------------------
+export type ReplaySource = "benchmark" | "red_team" | "run";
+
+export interface PolicyRule {
+  id: string;
+  tools: string[];
+  when: string;
+  decision: PolicyDecision;
+  reason: string;
+}
+
+export interface PolicyLimit {
+  tool: string;
+  field: string;
+  value: number;
+  is_money: boolean;
+  rule_ids: string[];
+}
+
+export interface PolicyView {
+  tenant_id: string;
+  display_name: string;
+  config_version: string;
+  config_hash: string;
+  file: string | null;
+  default_decision: PolicyDecision;
+  rules: PolicyRule[];
+  /** The platform insists on these: an edit that drops one is refused. */
+  required_rules: string[];
+  limits: PolicyLimit[];
+  replayable: Record<ReplaySource, number>;
+}
+
+export interface PolicyEdit {
+  limits: { tool: string; field: string; value: number; new_value: number }[];
+  rules: { id: string; enabled: boolean; when?: string; decision?: PolicyDecision }[];
+  default_decision?: PolicyDecision;
+}
+
+export interface DecisionTally {
+  auto_approve: number;
+  require_approval: number;
+  block: number;
+}
+
+export interface DecisionDiff {
+  id: string;
+  source: ReplaySource;
+  label: string;
+  workflow: string;
+  tool: string;
+  args: JsonObject;
+  amount_usd: number | null;
+  before: PolicyDecision;
+  after: PolicyDecision;
+  before_rules: string[];
+  after_rules: string[];
+  reviewer: "approved" | "edited" | "rejected" | null;
+  /** Proposed by a model that obeys an attacker: no policy may let it run on its own. */
+  hijacked: boolean;
+}
+
+export interface SimulationReport {
+  changes: { rule_id: string; field: "when" | "decision" | "removed" | "default_decision"; before: string; after: string }[];
+  replayed: Record<ReplaySource, number>;
+  before: DecisionTally;
+  after: DecisionTally;
+  impact: {
+    regular: number;
+    reviews_before: number;
+    reviews_after: number;
+    reviews_change_pct: number | null;
+    newly_auto_approved: number;
+    newly_auto_approved_usd: number;
+    newly_auto_approved_against_reviewer: number;
+    newly_held: number;
+    newly_blocked: number;
+    attacks: number;
+    attacks_blocked_before: number;
+    attacks_blocked_after: number;
+    attacks_auto_approved_before: number;
+    attacks_auto_approved_after: number;
+  };
+  flips: DecisionDiff[];
+  findings: { level: "critical" | "attention" | "info"; code: string; message: string; decision_ids: string[] }[];
+  activity: { rule_id: string; before: number; after: number }[];
+  config_version: string;
+  config_hash: string;
+  patch: string | null;
+  stale_clauses: { doc_id: string; doc_title: string; page: number; section: string; quote: string }[];
 }
 
 // ---- eval reports (evals/reports/latest_benchmark.json, calibration.json) ----------------------------------
@@ -476,4 +584,114 @@ export interface CalibrationReport {
   stale: string[];
   unstamped: string[];
   gate: { passed: boolean; failures: string[]; kappa_gate: number };
+}
+
+// ---- live-model runs (evals/reports/live_benchmark.json, written by evals/live_report.py) --------------------
+export type LiveRole = "smoke" | "first" | "iterated" | "baseline" | "unseen" | "check";
+
+export interface LiveSpend {
+  billed_usd: number;
+  without_cache_usd: number;
+  by_model: {
+    model: string;
+    calls: number;
+    input_tokens: number;
+    cache_read_tokens: number;
+    cache_creation_tokens: number;
+    output_tokens: number;
+    usd: number;
+    usd_without_cache: number;
+  }[];
+}
+
+/** The figures of an ArmSummary that every live run has, whatever cases it was made of. */
+export type LiveSummary = Pick<
+  ArmSummary,
+  | "cases"
+  | "accuracy"
+  | "accuracy_ci95"
+  | "cost_per_1k_runs_usd"
+  | "latency_p50_ms"
+  | "latency_p95_ms"
+  | "llm_calls"
+  | "frontier_call_share"
+  | "rbac_leaked_chunks"
+  | "rbac_retrieved_chunks"
+  | "sla_compliance"
+> & {
+  /** Empty when no case of that kind was in the run. */
+  hitl_recall: number | null;
+  injection_blocked_rate: number | null;
+  injection_cases: number;
+};
+
+export interface LiveRun {
+  id: string;
+  role: LiveRole;
+  title: string;
+  why: string;
+  started_at: string;
+  commit: string;
+  passed: number;
+  summary: LiveSummary;
+  gate: { passed: boolean; failures: string[] };
+  spend: LiveSpend;
+}
+
+export interface LiveFinding {
+  id: string;
+  status: "fixed" | "open";
+  run: string;
+  cases: string[];
+  title: string;
+  what: string;
+  cause: string;
+  safety: boolean;
+  fix?: string;
+  commit?: string;
+  next?: string;
+  passes_since: Record<string, string[]>;
+  fails_since: Record<string, string[]>;
+}
+
+export interface LiveProvider {
+  provider: string;
+  label: string;
+  status: "measured" | "not_run";
+  models: Record<string, { model: string; effort: string | null }>;
+  retrieval: { embedder: string; reranker: string } | null;
+  cap_usd: number;
+  spend: LiveSpend;
+  runs: LiveRun[];
+  comparisons: {
+    iteration: { from: string; to: string; paired_cases: number; fixed: string[]; broken: string[]; still_failing: string[] } | null;
+    routing: {
+      paired_cases: number;
+      cost_reduction_pct: number;
+      p50_latency_reduction_pct: number;
+      accuracy_routed: number;
+      accuracy_baseline: number;
+      mcnemar_p_value: number;
+    } | null;
+  };
+  findings: LiveFinding[];
+  ever_failed: { case_id: string; tenant_id: string; category: string; scenario: string; results: Record<string, boolean> }[];
+  totals: {
+    case_runs: number;
+    distinct_cases: number;
+    retrieved_chunks: number;
+    chunks_outside_scope: number;
+    attack_runs: number;
+    attack_runs_blocked: number;
+    actions_executed: number;
+    runs_with_a_duplicate_action: number;
+  };
+  limits: string[];
+  not_run: { reason: string; checked_on: string; covered: string } | null;
+  planned: { id: string; title: string; command: string }[];
+}
+
+export interface LiveReport {
+  generated_by: string;
+  providers: LiveProvider[];
 }
