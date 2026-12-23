@@ -404,7 +404,19 @@ def test_a_live_eval_refuses_to_start_without_a_budget(monkeypatch: pytest.Monke
     live = Settings(_env_file=None, llm_provider="openai")  # type: ignore[call-arg]
     monkeypatch.setattr("evals.run_eval.get_settings", lambda: live)
     with pytest.raises(SystemExit, match="is billed: pass --max-budget-usd"):
-        main(["--mode", "routed", "--limit", "1"])
+        main(["--mode", "routed", "--limit", "1", "--out", "evals/reports/live/openai"])
+
+
+def test_a_live_eval_never_replaces_the_reports_of_the_deterministic_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`--compare` on a live model would have written its results over the committed benchmark, and over the decisions
+    that the policy simulator replays."""
+    live = Settings(_env_file=None, llm_provider="openai")  # type: ignore[call-arg]
+    monkeypatch.setattr("evals.run_eval.get_settings", lambda: live)
+    for where in ([], ["--out", str(live.reports_dir)], ["--stem", "live"]):
+        with pytest.raises(SystemExit, match=r"would overwrite the reports .* pass --out"):
+            main(["--compare", "--max-budget-usd", "1", *where])
 
 
 def test_failed_cases_are_read_back_for_a_targeted_rerun(tmp_path: Path) -> None:

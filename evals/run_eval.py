@@ -4,10 +4,12 @@
     python -m evals.run_eval --mode routed        # a single arm
     python -m evals.run_eval --compare --tenant nova-it-support --limit 10 --no-judge
 
-    # live providers cost money: a budget is mandatory, and it is enforced before every request
-    LLM_PROVIDER=openai python -m evals.run_eval --mode routed --stratified 45 --max-budget-usd 1.50 --stem live
-    LLM_PROVIDER=openai python -m evals.run_eval --mode routed --failed-from evals/reports/live.cases.jsonl \\
-        --max-budget-usd 0.50 --stem live_rerun
+    # Live providers cost money: a budget is mandatory, and it is enforced before every request. So is --out: the
+    # committed reports belong to the deterministic benchmark.
+    LLM_PROVIDER=openai python -m evals.run_eval --mode routed --stratified 45 --max-budget-usd 1.50 \\
+        --out data/live_runs --stem first
+    LLM_PROVIDER=openai python -m evals.run_eval --mode routed --failed-from data/live_runs/first.cases.jsonl \\
+        --max-budget-usd 0.50 --out data/live_runs --stem retry
 
 Writes evals/reports/latest_benchmark.{md,json} (compare) or evals/reports/eval_<mode>.{md,json}, plus
 per-case results (.cases.jsonl). The full comparison also refreshes evals/reports/policy_replay.json, the recorded
@@ -669,7 +671,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--traces", type=Path, default=None, help="write one JSON per case with its full run trace here"
     )
     parser.add_argument("--no-judge", action="store_true", help="skip the Layer-2 LLM judge")
-    parser.add_argument("--out", type=Path, default=None, help="report directory (default: evals/reports)")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="report directory (default: evals/reports; live providers require it)",
+    )
     parser.add_argument("--stem", type=str, default=None, help="output report filename stem")
     parser.add_argument("--no-gate", action="store_true", help="always exit 0 (exploratory runs)")
     args = parser.parse_args(argv)
@@ -678,6 +685,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.failed_from and not case_ids:
         print(f"[eval] nothing to rerun: every case in {args.failed_from} passed")
         return 0
+    settings = get_settings()
+    out_dir = args.out or settings.reports_dir
+    if settings.llm_provider != "mock" and out_dir.resolve() == settings.reports_dir.resolve():
+        # They belong to the deterministic benchmark: CI repeats it, and the policy simulator replays its decisions.
+        raise SystemExit(
+            f"a live run would overwrite the reports in {out_dir}: pass --out, for example --out data/live_runs"
+        )
     report = asyncio.run(
         run(
             arms,
@@ -691,7 +705,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             traces_dir=args.traces,
         )
     )
-    out_dir = args.out or get_settings().reports_dir
     stem = args.stem or ("latest_benchmark" if len(arms) > 1 else f"eval_{arms[0]}")
     json_path, md_path = write_reports(report, out_dir, stem)
     print(render_markdown(report))
