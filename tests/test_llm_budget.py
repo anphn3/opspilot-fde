@@ -13,7 +13,18 @@ from cryptography.fernet import Fernet
 
 from evals.generate_datasets import load_cases
 from evals.harness import ARMS, EvalHarness
-from evals.run_eval import _stratified_sample, failed_case_ids, main, spend_report, summarize, with_ceiling
+from evals.run_eval import (
+    GATES,
+    _stratified_sample,
+    check_gates,
+    failed_case_ids,
+    main,
+    missing_cases,
+    render_markdown,
+    spend_report,
+    summarize,
+    with_ceiling,
+)
 from opspilot.agent.states import RunState
 from opspilot.core.errors import LLMBudgetExceededError, LLMProviderError
 from opspilot.llm.anthropic_client import AnthropicClient
@@ -353,7 +364,23 @@ async def test_a_live_arm_stops_at_the_ceiling_without_scoring_the_case_it_cut_s
     spend = spend_report(meter)
     assert spend["billed_usd"] >= round(sum(result.cost_usd for result in results), 6)
     assert [row["model"] for row in spend["by_model"]] == ["gpt-6-luna"]
-    assert summarize(results, ARMS["routed"])["cases"] == len(results)
+    missing = missing_cases(subset, ARMS["routed"], results)
+    assert sorted([*missing, *(result.case_id for result in results)]) == sorted(order)
+    summary = summarize(results, ARMS["routed"]) | {"not_run": missing}
+    assert summary["cases"] == len(results)
+    assert f"routed: {len(missing)} of 9 cases were not run" in check_gates(summary, GATES)
+    markdown = render_markdown(
+        {
+            "generated_at": "test",
+            "llm_provider": "openai",
+            "cases": 9,
+            "cases_by_tenant": {},
+            "arms": {"routed": summary},
+            "gate": {"passed": False, "failures": []},
+            "wall_time_s": 1.0,
+        }
+    )
+    assert f"stopped `routed` after {len(results)} of 9 cases. Not run: {', '.join(missing)}." in markdown
     traces = {path.name for path in (tmp_path / "traces").iterdir()}
     assert {f"routed.{result.case_id}.json" for result in results} <= traces
 

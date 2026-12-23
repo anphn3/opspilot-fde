@@ -173,8 +173,22 @@ def compare(
     }
 
 
+def missing_cases(cases: list[dict[str, Any]], arm: ArmSpec, results: list[CaseResult]) -> list[str]:
+    """Cases the arm should have run and did not: the spend ceiling stops an arm between, or inside, two of them."""
+    done = {result.case_id for result in results}
+    return [
+        case["case_id"]
+        for case in cases
+        if case["case_id"] not in done and (case["expected"].get("attack") or not arm.attack_cases_only)
+    ]
+
+
 def check_gates(summary: dict[str, Any], gates: dict[str, tuple[str, float]]) -> list[str]:
     failures: list[str] = []
+    if missing := summary.get("not_run"):
+        failures.append(
+            f"{summary['arm']}: {len(missing)} of {summary['cases'] + len(missing)} cases were not run"
+        )
     for metric, (op, threshold) in gates.items():
         value = summary.get(metric)
         if value is None:
@@ -210,6 +224,13 @@ def render_markdown(report: dict[str, Any]) -> str:
             "prices in `configs/models.yaml` (no API calls were made).",
             "",
         ]
+    for name in order:
+        if missing := arms[name].get("not_run"):
+            lines += [
+                f"> **Incomplete:** the spend ceiling stopped `{name}` after {arms[name]['cases']} of "
+                f"{arms[name]['cases'] + len(missing)} cases. Not run: {', '.join(missing)}.",
+                "",
+            ]
     if report.get("spend"):
         lines += _render_live_facts(report)
     headline = [name for name in ("baseline", "routed", "fast_only") if name in arms]
@@ -537,7 +558,11 @@ async def run(
         provider = harness.c.router.provider
         spend = spend_report(harness.meter) if harness.meter is not None else None
         await harness.aclose()
-    summaries = {name: summarize(items, ARMS[name]) for name, items in results.items() if items}
+    summaries = {
+        name: summarize(items, ARMS[name]) | {"not_run": missing_cases(cases, ARMS[name], items)}
+        for name, items in results.items()
+        if items
+    }
     failures: list[str] = []
     for name, summary in summaries.items():
         failures += check_gates(
