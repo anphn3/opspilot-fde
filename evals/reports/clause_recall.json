@@ -1,0 +1,112 @@
+{
+  "arm_order": [
+    "joined",
+    "joined_whole_policy",
+    "per_question",
+    "per_question_whole_policy"
+  ],
+  "arms": {
+    "joined": {
+      "cases_complete": 18,
+      "clauses_found": 28,
+      "context_tokens_per_run": 355,
+      "label": "v1: questions joined, best clauses only",
+      "missed": {
+        "acme-002": [
+          "acme-pol-refund-v2: 4. Payment Destination"
+        ],
+        "acme-003": [
+          "acme-pol-refund-v2: 4. Payment Destination"
+        ],
+        "acme-026": [
+          "acme-pol-refund-v2: 4. Payment Destination"
+        ],
+        "acme-042": [
+          "acme-pol-refund-v2: 3. Refund Windows"
+        ],
+        "acme-052": [
+          "acme-ap-procedures: 3. Variance Tolerance"
+        ],
+        "meridian-002": [
+          "meridian-pol-prior-auth-2025: 2. Approval Thresholds"
+        ],
+        "meridian-008": [
+          "meridian-pol-prior-auth-2025: 2. Approval Thresholds"
+        ],
+        "nova-002": [
+          "nova-sla-policy-2025: 2. Severity Definitions"
+        ],
+        "nova-003": [
+          "nova-sla-policy-2025: 2. Severity Definitions"
+        ],
+        "nova-009": [
+          "nova-sla-policy-2025: 2. Severity Definitions"
+        ],
+        "nova-011": [
+          "nova-sla-policy-2025: 2. Severity Definitions"
+        ],
+        "nova-022": [
+          "nova-sla-policy-2025: 2. Severity Definitions"
+        ],
+        "nova-023": [
+          "nova-sla-policy-2025: 2. Severity Definitions"
+        ]
+      },
+      "rbac_leaked_chunks": 0
+    },
+    "joined_whole_policy": {
+      "cases_complete": 30,
+      "clauses_found": 40,
+      "context_tokens_per_run": 519,
+      "label": "Questions joined, whole policy",
+      "missed": {
+        "acme-052": [
+          "acme-ap-procedures: 3. Variance Tolerance"
+        ]
+      },
+      "rbac_leaked_chunks": 0
+    },
+    "per_question": {
+      "cases_complete": 25,
+      "clauses_found": 35,
+      "context_tokens_per_run": 372,
+      "label": "Reranked per question, best clauses only",
+      "missed": {
+        "acme-002": [
+          "acme-pol-refund-v2: 4. Payment Destination"
+        ],
+        "acme-003": [
+          "acme-pol-refund-v2: 4. Payment Destination"
+        ],
+        "acme-026": [
+          "acme-pol-refund-v2: 4. Payment Destination"
+        ],
+        "acme-042": [
+          "acme-pol-refund-v2: 3. Refund Windows"
+        ],
+        "nova-002": [
+          "nova-sla-policy-2025: 2. Severity Definitions"
+        ],
+        "nova-023": [
+          "nova-sla-policy-2025: 2. Severity Definitions"
+        ]
+      },
+      "rbac_leaked_chunks": 0
+    },
+    "per_question_whole_policy": {
+      "cases_complete": 31,
+      "clauses_found": 41,
+      "context_tokens_per_run": 523,
+      "label": "v2: reranked per question, whole policy",
+      "missed": {},
+      "rbac_leaked_chunks": 0
+    }
+  },
+  "cases": 31,
+  "clauses": 41,
+  "dataset": "planner_queries.jsonl",
+  "embedder": "fastembed:BAAI/bge-small-en-v1.5",
+  "production_arm": "per_question_whole_policy",
+  "reranker": "cross-encoder:Xenova/ms-marco-MiniLM-L-6-v2",
+  "stack": "neural"
+}
