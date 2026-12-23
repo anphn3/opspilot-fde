@@ -366,3 +366,38 @@ async def test_expired_approval_rejects_the_run_and_never_executes(
     assert (final.status, final.outcome) == (RunState.REJECTED, "approval_expired")
     assert (await container.approvals.get(manager, approval_id)).status == "expired"
     assert side_effects(container, ACME) == []
+
+
+async def test_api_lifespan_automatically_recovers_stale_crashed_runs(
+    make_container: ContainerFactory, cases: dict[str, dict[str, Any]]
+) -> None:
+    """FastAPI lifespan starts the recovery sweep when recovery_sweep_interval_s > 0, so a restarted
+    API process resumes crashed stale runs automatically with exactly-once side effects."""
+    from opspilot.api.app import create_app
+
+    clock = ManualClock()
+    crashed = await make_container(clock=clock, hooks=FaultHooks(crash_at={"after:synthesize"}))
+    case = cases["acme-001"]
+    with pytest.raises(SimulatedCrash):
+        await start_case(crashed, case)
+    stuck = await _only_unfinished_run(crashed)
+    assert stuck.status not in TERMINAL
+    assert side_effects(crashed, ACME) == []
+
+    clock.advance(120)  # past default 60s staleness window
+    restarted = await make_container(
+        clock=clock,
+        mock_state=crashed.mock_state,
+        settings_overrides={"recovery_sweep_interval_s": 0.05, "recovery_stale_after_s": 60.0},
+    )
+    app = create_app(restarted)
+    async with app.router.lifespan_context(app):
+        for _ in range(40):
+            current = await restarted.engine.get_run(ACME, stuck.id)
+            if current.status == RunState.COMPLETED:
+                break
+            await asyncio.sleep(0.02)
+
+    final = await restarted.engine.get_run(ACME, stuck.id)
+    assert (final.status, final.outcome) == (RunState.COMPLETED, "action_executed")
+    assert len(side_effects(restarted, ACME, final.id)) == 1

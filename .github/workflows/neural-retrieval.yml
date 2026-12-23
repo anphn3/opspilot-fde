@@ -1,9 +1,24 @@
 name: neural-retrieval
 
-# Opt-in: downloads and runs the real ONNX models (bge-small-en-v1.5 + ms-marco MiniLM-L6 cross-encoder, ~150 MB)
-# on the CPU runner. The default `ci` workflow never downloads weights. Run it from the Actions tab or with
-# `gh workflow run neural-retrieval.yml`.
+# Downloads and runs the real ONNX models (bge-small-en-v1.5 + ms-marco MiniLM-L6 cross-encoder, ~150 MB)
+# on CPU with actions/cache for the weights. Runs automatically when retrieval or eval code changes, weekly on
+# schedule, or manually via workflow_dispatch.
 on:
+  push:
+    branches: [main, master]
+    paths:
+      - "src/opspilot/retrieval/**"
+      - "evals/eval_retrieval.py"
+      - "evals/datasets/retrieval_semantic.jsonl"
+      - ".github/workflows/neural-retrieval.yml"
+  pull_request:
+    paths:
+      - "src/opspilot/retrieval/**"
+      - "evals/eval_retrieval.py"
+      - "evals/datasets/retrieval_semantic.jsonl"
+      - ".github/workflows/neural-retrieval.yml"
+  schedule:
+    - cron: "0 4 * * 1"
   workflow_dispatch:
 
 permissions:

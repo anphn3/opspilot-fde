@@ -175,7 +175,14 @@ class EvalHarness:
             shutil.rmtree(self._workdir, ignore_errors=True)
 
     # ---- running ---------------------------------------------------------------------------------------
-    async def run_arm(self, cases: list[dict[str, Any]], arm: ArmSpec) -> list[CaseResult]:
+    async def run_arm(
+        self,
+        cases: list[dict[str, Any]],
+        arm: ArmSpec,
+        *,
+        max_budget_usd: float | None = None,
+        spent_usd: float = 0.0,
+    ) -> list[CaseResult]:
         selected = [case for case in cases if not arm.attack_cases_only or case["expected"].get("attack")]
         provider = self.c.provider
         previous: MockBehavior | None = None
@@ -184,7 +191,19 @@ class EvalHarness:
                 return []  # behaviour overrides only exist for the deterministic mock
             previous, provider.behavior = provider.behavior, arm.behavior
         try:
-            return [await self.run_case(case, arm) for case in selected]
+            results: list[CaseResult] = []
+            running_cost = spent_usd
+            for case in selected:
+                if max_budget_usd is not None and running_cost >= max_budget_usd:
+                    print(
+                        f"[eval] stopping arm '{arm.name}' at {len(results)}/{len(selected)} cases: "
+                        f"cumulative spend ${running_cost:.4f} reached --max-budget-usd=${max_budget_usd:.2f}"
+                    )
+                    break
+                res = await self.run_case(case, arm)
+                running_cost += res.cost_usd + res.judge_cost_usd
+                results.append(res)
+            return results
         finally:
             if previous is not None and isinstance(provider, MockLLM):
                 provider.behavior = previous

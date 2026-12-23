@@ -75,4 +75,20 @@ Ten tough architectural and systems questions grounded in OpsPilot's **actual im
 * **Answer:** By treating tenant customization as **strictly validated data, never code branches**:
   1. **Mechanical guardrail:** `tests/test_static_invariants.py` automatically scans every Python file in `src/` on every PR and fails CI if any core module names a tenant or branches on a tenant string literal.
   2. **Expressive config primitives:** Customer-specific RBAC hierarchies, separation-of-duties rules, per-role approval limits (`args.amount <= 5000`), risk policy rules, model routing triggers, and SLA budgets all live in one Pydantic-validated YAML file compiled at startup.
-  3. **Proven extensibility:** Beyond `acme-finops` (finance) and `nova-it-support` (IT ops), `tests/test_tenants_e2e.py` dynamically onboards a 3rd tenant (`globex-finops` with a stricter \$40 auto-refund cap) using only YAML + fixtures + docs. When a customer truly needs a new capability (like `EntityLeases` or a new connector type), we build it as a generic platform primitive configured via YAML so every future customer benefits.
+  3. **Proven extensibility:** Beyond `acme-finops` (finance), `nova-it-support` (IT ops), and `meridian-health` (hospital prior-authorization & PHI governance), `tests/test_tenants_e2e.py` dynamically onboards a 4th tenant (`globex-finops` with a stricter \$40 auto-refund cap) using only YAML + fixtures + docs. When a customer truly needs a new capability (like `EntityLeases` or EHR tools), we build it as a generic platform primitive configured via YAML so every future customer benefits.
+
+---
+
+### Q11. In your neural retrieval ablation, why did adding BM25 to `bge-small-en-v1.5` *drop* Recall@1 (`76.7% → 66.7%`), and is the 13× CPU latency jump of the Cross-Encoder (`15.5 ms → 198.4 ms`) worth it?
+* **Code:** `src/opspilot/retrieval/search.py`, `src/opspilot/retrieval/rerank.py`, `evals/reports/retrieval_benchmark.md`
+* **Answer:** That exact dip is a textbook illustration of why production RAG is a **two-stage funnel (broad recall → precision reranking)**:
+  1. **Why unweighted RRF diluted Recall@1:** `1 / (60 + rank)` gives BM25 and dense retrieval equal voting weight. On paraphrased queries (zero shared keywords), BM25 surfaces distractor chunks with coincidental generic terms at high ranks, bumping dense's true #1 chunk down to #2–#3. However, keeping BM25 raised Recall@5 (`86.7% → 90.0%`) and kept `exact_identifier` Recall@5 at **100%** (whereas `neural_dense_only` dropped to `87.5%`, missing `PO-8120`).
+  2. **Why the Cross-Encoder latency trade-off is worth it here:** An extra ~183 ms p50 (`423 ms` p95 on CPU) would be unacceptable for sub-50 ms search-as-you-type, where we would disable reranking (`RERANKER_PROVIDER=none`). In OpsPilot, end-to-end agent runs already take 2–10 seconds across LLM reasoning and ERP/EHR HTTP calls — spending ~0.2 s to lift Recall@1 from `66.7% → 80.0%` (`p = 0.0039` vs offline baseline) and Recall@5 to `96.7%` prevents wrong-policy synthesis and false HITL escalations at negligible wall-time cost.
+
+---
+
+### Q12. How does crash recovery actually run in production — not just in unit tests?
+* **Code:** `src/opspilot/worker.py`, `src/opspilot/api/app.py` (`lifespan`), `tests/test_crash_recovery.py::test_api_lifespan_automatically_recovers_stale_crashed_runs`
+* **Answer:** `AgentEngine.recover_stale()` is wired into two production paths:
+  1. **Embedded startup & periodic sweep:** FastAPI's `lifespan` starts `run_recovery_loop()` whenever `RECOVERY_SWEEP_INTERVAL_S > 0` (default `30s`, staleness threshold `60s`), sweeping stale non-terminal runs immediately on boot and periodically thereafter.
+  2. **Standalone worker / CronJob:** `python -m opspilot.worker [--once]` runs the identical sweeper out-of-process for multi-replica deployments. Because every step transition uses optimistic locking (`agent_runs.version` CAS) and side effects use transactional idempotency keys + `EntityLeases`, multiple API replicas or workers sweeping concurrently cannot double-execute any action.

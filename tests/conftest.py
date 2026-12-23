@@ -185,6 +185,7 @@ def base_settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
         connector_transport="inprocess",
         mount_mock_enterprise=True,
         enable_dev_auth=True,
+        recovery_sweep_interval_s=0.0,
         reports_dir=tmp_path_factory.mktemp("reports"),
     )
     ensure_generated_data(settings)

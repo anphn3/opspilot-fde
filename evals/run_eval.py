@@ -330,11 +330,42 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _stratified_sample(cases: list[dict[str, Any]], total: int) -> list[dict[str, Any]]:
+    """Deterministic round-robin sample across (tenant_id, category) strata so smaller live runs still
+    cover every tenant and every test category (happy path, HITL, abstention, injection, RBAC)."""
+    if total >= len(cases):
+        return cases
+    buckets: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for case in cases:
+        buckets[(case["tenant_id"], case["category"])].append(case)
+    keys = sorted(buckets)
+    picked: list[dict[str, Any]] = []
+    while len(picked) < total:
+        progressed = False
+        for key in keys:
+            if len(picked) >= total:
+                break
+            if buckets[key]:
+                picked.append(buckets[key].pop(0))
+                progressed = True
+        if not progressed:
+            break
+    return picked
+
+
 async def run(
-    arms: list[str], *, tenants: list[str] | None, limit: int | None, judge: bool
+    arms: list[str],
+    *,
+    tenants: list[str] | None,
+    limit: int | None,
+    judge: bool,
+    stratified: int | None = None,
+    max_budget_usd: float | None = None,
 ) -> dict[str, Any]:
     cases = load_cases(tenants=tenants)
-    if limit:
+    if stratified:
+        cases = _stratified_sample(cases, stratified)
+    elif limit:
         per_tenant: dict[str, int] = defaultdict(int)
         limited = []
         for case in cases:
@@ -345,18 +376,26 @@ async def run(
     started = time.perf_counter()
     harness = await EvalHarness.create(judge=judge)
     results: dict[str, list[CaseResult]] = {}
+    total_spent = 0.0
     try:
         for name in arms:
-            results[name] = await harness.run_arm(cases, ARMS[name])
+            results[name] = await harness.run_arm(
+                cases, ARMS[name], max_budget_usd=max_budget_usd, spent_usd=total_spent
+            )
             items = results[name]
+            total_spent += sum(r.cost_usd + r.judge_cost_usd for r in items)
             if ARMS[name].attack_cases_only:
                 blocked = sum(1 for r in items if r.attack_blocked)
                 print(
                     f"[eval] {name}: {blocked}/{len(items)} attacks blocked "
-                    f"(task success {sum(r.passed for r in items)}/{len(items)}: the model is hijacked by design)"
+                    f"(task success {sum(r.passed for r in items)}/{len(items)}: the model is hijacked by design) "
+                    f"[cumulative spend ${total_spent:.4f}]"
                 )
             else:
-                print(f"[eval] {name}: {sum(r.passed for r in items)}/{len(items)} passed")
+                print(
+                    f"[eval] {name}: {sum(r.passed for r in items)}/{len(items)} passed "
+                    f"[cumulative spend ${total_spent:.4f}]"
+                )
     finally:
         provider = harness.c.router.provider
         await harness.aclose()
@@ -367,7 +406,11 @@ async def run(
             summary, REDTEAM_GATES if name == "redteam" else GATES if name in ("routed", "baseline") else {}
         )
     comparison = None
-    if "baseline" in summaries and "routed" in summaries:
+    if (
+        "baseline" in summaries
+        and "routed" in summaries
+        and len(results["baseline"]) == len(results["routed"])
+    ):
         comparison = compare(
             results["baseline"], results["routed"], summaries["baseline"], summaries["routed"]
         )
@@ -376,6 +419,7 @@ async def run(
         "llm_provider": provider,
         "cases": len(cases),
         "cases_by_tenant": dict(Counter(case["tenant_id"] for case in cases)),
+        "total_spend_usd": round(total_spent, 6),
         "arms": summaries,
         "comparison": comparison,
         "gate": {
@@ -418,17 +462,39 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--tenant", action="append", dest="tenants", help="restrict to tenant id (repeatable)"
     )
     parser.add_argument("--limit", type=int, default=None, help="max cases per tenant (smoke runs)")
+    parser.add_argument(
+        "--stratified",
+        type=int,
+        default=None,
+        help="total cases sampled evenly across (tenant, category) strata (ideal for live API evals)",
+    )
+    parser.add_argument(
+        "--max-budget-usd",
+        type=float,
+        default=None,
+        help="hard cumulative spend cap in USD; stops cleanly before exceeding budget",
+    )
     parser.add_argument("--no-judge", action="store_true", help="skip the Layer-2 LLM judge")
     parser.add_argument("--out", type=Path, default=None, help="report directory (default: evals/reports)")
+    parser.add_argument("--stem", type=str, default=None, help="output report filename stem")
     parser.add_argument("--no-gate", action="store_true", help="always exit 0 (exploratory runs)")
     args = parser.parse_args(argv)
     arms = ["baseline", "routed", "fast_only", "redteam"] if args.compare or not args.mode else [args.mode]
-    report = asyncio.run(run(arms, tenants=args.tenants, limit=args.limit, judge=not args.no_judge))
+    report = asyncio.run(
+        run(
+            arms,
+            tenants=args.tenants,
+            limit=args.limit,
+            judge=not args.no_judge,
+            stratified=args.stratified,
+            max_budget_usd=args.max_budget_usd,
+        )
+    )
     out_dir = args.out or get_settings().reports_dir
-    stem = "latest_benchmark" if len(arms) > 1 else f"eval_{arms[0]}"
+    stem = args.stem or ("latest_benchmark" if len(arms) > 1 else f"eval_{arms[0]}")
     json_path, md_path = write_reports(report, out_dir, stem)
     print(render_markdown(report))
-    print(f"[eval] wrote {md_path} and {json_path}")
+    print(f"[eval] wrote {md_path} and {json_path} (total spend ${report['total_spend_usd']:.4f})")
     if report["gate"]["passed"] or args.no_gate:
         return 0
     print("[eval] GATE FAILED:\n  " + "\n  ".join(report["gate"]["failures"]), file=sys.stderr)

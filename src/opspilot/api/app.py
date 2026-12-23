@@ -58,6 +58,7 @@ from opspilot.core.jsonutil import new_id
 from opspilot.core.models import AgentRun, Approval, AuditEvent
 from opspilot.mock_enterprise.app import build_mock_router
 from opspilot.services import Container, build_container
+from opspilot.worker import run_recovery_loop
 
 logger = logging.getLogger(__name__)
 
@@ -237,9 +238,24 @@ def create_app(container: Container | None = None) -> FastAPI:
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await resolved.startup()
         await resolved.verify_embedding_space()
+        recovery_stop = asyncio.Event()
+        recovery_task: asyncio.Task[None] | None = None
+        if resolved.settings.recovery_sweep_interval_s > 0:
+            recovery_task = asyncio.create_task(
+                run_recovery_loop(
+                    resolved.engine,
+                    interval_s=resolved.settings.recovery_sweep_interval_s,
+                    older_than_s=resolved.settings.recovery_stale_after_s,
+                    stop_event=recovery_stop,
+                )
+            )
         try:
             yield
         finally:
+            recovery_stop.set()
+            if recovery_task is not None:
+                recovery_task.cancel()
+                await asyncio.gather(recovery_task, return_exceptions=True)
             await drives.aclose()
             if owned:
                 await resolved.aclose()

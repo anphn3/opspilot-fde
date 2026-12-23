@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     token_ttl_minutes: int = 12 * 60
     cors_origins: list[str] = ["http://localhost:3000"]
 
+    # Background stale-run recovery sweep (0 disables the in-process loop; see `python -m opspilot.worker`).
+    recovery_sweep_interval_s: float = Field(default=30.0, ge=0.0)
+    recovery_stale_after_s: float = Field(default=60.0, ge=0.0)
+
     # Hostile-upload limits for document ingestion (files above them are refused unread).
     ingest_max_file_bytes: int = Field(default=50 * 1024 * 1024, ge=1024)
     ingest_max_pages: int = Field(default=2000, ge=1)
