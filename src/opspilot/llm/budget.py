@@ -161,6 +161,7 @@ class MeteredLLMClient:
         self.ceiling_usd = ceiling_usd
         self.settled: list[SpendEntry] = []  # calls billed through this client, for reports
         self.refused = 0  # requests not sent because the ceiling could not cover them
+        self.refused_runs: set[str] = set()
         self._catalog = catalog
         self._sleep = sleep
 
@@ -213,6 +214,7 @@ class MeteredLLMClient:
         remaining = self.ledger.reserve(reservation, ceiling_usd=self.ceiling_usd)
         if remaining is not None:
             self.refused += 1
+            self.refused_runs.add(reservation.run_id)
             raise LLMBudgetExceededError(
                 f"the next {request.task} call could cost ${worst_case:.4f} and ${max(remaining, 0):.4f} is left "
                 f"of the ${self.ceiling_usd:.2f} ceiling for {self.provider}",

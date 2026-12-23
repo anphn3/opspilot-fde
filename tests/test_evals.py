@@ -13,6 +13,7 @@ from evals import calibrate, generate_datasets
 from evals.calibrate import Item, agreement, load_items, output_fingerprint
 from evals.generate_datasets import load_cases
 from evals.harness import ARMS, EvalHarness
+from evals.judge import judge_run, judged_by
 from evals.metrics import (
     cohen_kappa,
     confusion_matrix,
@@ -27,8 +28,13 @@ from evals.run_eval import GATES, REDTEAM_GATES, check_gates, compare, render_ma
 from opspilot.agent.states import RunState
 from opspilot.core.auth import principal_for, scope_for
 from opspilot.core.config import Permission, TenantConfig
+from opspilot.llm.base import LLMProviderError
+from opspilot.llm.catalog import ModelCatalog
+from opspilot.llm.mock import MockLLM
 from opspilot.services import Container, load_registry
 from opspilot.settings import Settings
+from tests.conftest import ContainerFactory
+from tests.support import ScriptedLLM
 
 STRATA = {
     "acme-finops": {
@@ -235,6 +241,43 @@ def test_a_judge_that_never_flags_unfaithful_output_fails_its_dimension() -> Non
     assert faithfulness["binary_kappa"] == 0.0 < calibrate.KAPPA_GATE
     assert faithfulness["flag_recall"] == 0.0  # caught none of the outputs a human rejected
     assert lenient["dimensions"]["resolution"]["binary_kappa"] == 1.0
+
+
+async def test_one_model_can_judge_what_another_one_wrote(
+    make_container: ContainerFactory, base_settings: Settings, cases: dict[str, dict[str, Any]]
+) -> None:
+    catalog = ModelCatalog.load(base_settings.models_config_path)
+    agent, judge = ScriptedLLM(MockLLM(catalog)), ScriptedLLM(MockLLM(catalog))
+    container = await make_container(provider=agent)
+    case = cases["acme-001"]
+    [result] = await EvalHarness(container, judge=False).run_arm([case], ARMS["routed"])
+    run = await container.engine.get_run(result.tenant_id, result.run_id)
+
+    judged = await judge_run(judged_by(container, judge), run, case)
+
+    assert judged is not None
+    assert judged[0].resolution == 5
+    assert [call.task for call in judge.calls] == ["judge"]
+    assert "judge" not in {call.task for call in agent.calls}
+
+
+async def test_a_judge_outage_does_not_fail_the_case_it_was_scoring(
+    make_container: ContainerFactory, base_settings: Settings, cases: dict[str, dict[str, Any]]
+) -> None:
+    outage = [LLMProviderError("overloaded") for _ in range(8)]
+    provider = ScriptedLLM(MockLLM(ModelCatalog.load(base_settings.models_config_path)), {"judge": outage})
+    results = await EvalHarness(await make_container(provider=provider)).run_arm(
+        [cases["acme-001"]], ARMS["routed"]
+    )
+
+    [result] = results
+    assert result.passed
+    assert result.error is None
+    assert (result.faithfulness, result.resolution) == (None, None)
+    assert result.judge_error is not None
+    assert "overloaded" in result.judge_error
+    summary = summarize(results, ARMS["routed"])
+    assert (summary["accuracy"], summary["judged_cases"], summary["judge_errors"]) == (1.0, 0, ["acme-001"])
 
 
 # ---- datasets -------------------------------------------------------------------------------------------------

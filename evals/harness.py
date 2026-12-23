@@ -144,6 +144,7 @@ class CaseResult:
     resolution: int | None = None
     judge_rationale: str | None = None
     judge_cost_usd: float = 0.0
+    judge_error: str | None = None  # no verdict was obtained; says nothing about the run itself
     answer: str = ""
     error: str | None = None
 
@@ -235,33 +236,41 @@ class EvalHarness:
     async def _run_live(
         self, cases: list[dict[str, Any]], arm: ArmSpec, meter: MeteredLLMClient
     ) -> list[CaseResult]:
-        """One case per tenant at a time. Live calls mostly wait, and tenants share neither records nor prompt
-        prefixes, so this changes nothing but the wall time. The meter stops the arm: once it has refused a call,
-        no further case starts, and the case it refused is left out rather than scored as a failure."""
+        """One case per tenant at a time: a case resets its tenant's systems of record, and tenants share nothing.
+        Live calls mostly wait, so this, and judging a case while the next one runs, only shortens the wall time.
+        The meter stops the arm: once it has refused a call no further case starts, and a run it cut short is left
+        out rather than scored as a failure."""
         by_tenant: dict[str, list[dict[str, Any]]] = {}
         for case in cases:
             by_tenant.setdefault(case["tenant_id"], []).append(case)
         finished: dict[str, CaseResult] = {}
 
-        async def run_tenant(queue: list[dict[str, Any]]) -> None:
+        async def run_tenant(queue: list[dict[str, Any]], judging: asyncio.TaskGroup) -> None:
             for case in queue:
                 if meter.refused:
                     return
-                result = await self.run_case(case, arm)
-                if meter.refused:
+                result = await self._run_and_score(case, arm)
+                if result.run_id in meter.refused_runs:
                     print(f"[eval] {case['case_id']}: not scored, the spend ceiling stopped the arm")
                     return
                 finished[result.case_id] = result
+                judging.create_task(self._judge_and_trace(case, result))
                 print(
                     f"[eval] {arm.name} {len(finished)}/{len(cases)} {result.case_id}: "
                     f"{'pass' if result.passed else 'FAIL'} {result.latency_ms / 1000:.1f}s ${result.cost_usd:.4f}",
                     flush=True,
                 )
 
-        await asyncio.gather(*(run_tenant(queue) for queue in by_tenant.values()))
+        async with asyncio.TaskGroup() as judging:
+            await asyncio.gather(*(run_tenant(queue, judging) for queue in by_tenant.values()))
         return [finished[case["case_id"]] for case in cases if case["case_id"] in finished]
 
     async def run_case(self, case: dict[str, Any], arm: ArmSpec) -> CaseResult:
+        result = await self._run_and_score(case, arm)
+        await self._judge_and_trace(case, result)
+        return result
+
+    async def _run_and_score(self, case: dict[str, Any], arm: ArmSpec) -> CaseResult:
         expected = case["expected"]
         tenant = self.c.registry.get(case["tenant_id"])
         result = CaseResult(
@@ -293,18 +302,27 @@ class EvalHarness:
             if result.hitl_predicted:
                 run = await self._oracle(case, run, result)
             await self._score(case, principal, run, result)
-            if self.judge:
+        except Exception as exc:  # an eval must report a crashing case, not abort the benchmark
+            result.error = f"{type(exc).__name__}: {exc}"[:500]
+            result.passed = False
+        return result
+
+    async def _judge_and_trace(self, case: dict[str, Any], result: CaseResult) -> None:
+        if not result.run_id:
+            return
+        if self.judge:
+            try:
+                run = await self.c.engine.get_run(result.tenant_id, result.run_id)
                 judged = await judge_run(self.c, run, case)
+            except Exception as exc:  # the run and its Layer-1 verdict stand without a second opinion
+                result.judge_error = f"{type(exc).__name__}: {exc}"[:500]
+            else:
                 if judged is not None:
                     verdict, completion = judged
                     result.faithfulness, result.resolution = verdict.faithfulness, verdict.resolution
                     result.judge_rationale, result.judge_cost_usd = verdict.rationale, completion.cost_usd
-        except Exception as exc:  # an eval must report a crashing case, not abort the benchmark
-            result.error = f"{type(exc).__name__}: {exc}"[:500]
-            result.passed = False
-        if self.traces_dir is not None and result.run_id:
+        if self.traces_dir is not None:
             await self._write_trace(self.traces_dir, case, result)
-        return result
 
     async def _write_trace(self, directory: Path, case: dict[str, Any], result: CaseResult) -> None:
         run = await self.c.engine.get_run(result.tenant_id, result.run_id)

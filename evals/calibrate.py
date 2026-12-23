@@ -2,10 +2,12 @@
 
     python -m evals.calibrate            # regenerate the labelled outputs, judge them, compare with the labels
     python -m evals.calibrate --stamp    # after labelling: record the fingerprint of each labelled output
+    python -m evals.calibrate --judge openai --max-budget-usd 0.30    # the same outputs, scored by a live judge
 
 Each item of `evals/calibration_sample_human.jsonl` names a (case, arm) pair and the human 1-5 scores
-for that output. The output is regenerated through the production code path (the benchmark harness),
-scored by the judge, and compared with the human scores:
+for that output. The output is regenerated through the production code path (the benchmark harness) with
+the deterministic MockLLM, whichever judge is being calibrated, then scored by the judge and compared
+with the human scores:
 
 * Cohen's kappa on the binary verdict (score >= 4 is acceptable), per dimension and for overall pass;
 * linear-weighted kappa on the 1-5 scale, exact and within-one agreement;
@@ -15,8 +17,9 @@ scored by the judge, and compared with the human scores:
 An item whose regenerated output no longer matches its recorded fingerprint is reported as STALE (the
 agent changed after labelling) and excluded from agreement: re-label it, then `--stamp` again.
 
-Writes evals/reports/calibration.{md,json}. Exits non-zero when the binary kappa of any dimension or of
-the overall verdict is below 0.6, or when any label is stale.
+Writes evals/reports/calibration.{md,json} (calibration_<provider>.{md,json} for a live judge). Exits
+non-zero when the binary kappa of any dimension or of the overall verdict is below 0.6, or when any label
+is stale.
 """
 
 from __future__ import annotations
@@ -34,10 +37,14 @@ from typing import Any
 
 from evals.generate_datasets import load_cases
 from evals.harness import ARMS, EvalHarness
-from evals.judge import JUDGE_PROMPT_VERSION
+from evals.judge import JUDGE_PROMPT_VERSION, judge_run, judged_by
 from evals.metrics import cohen_kappa, confusion_matrix, precision_recall_f1, weighted_kappa
+from evals.run_eval import spend_report, with_ceiling
 from opspilot.agent.context import RunContext
-from opspilot.settings import get_settings
+from opspilot.core.models import AgentRun
+from opspilot.llm.budget import MeteredLLMClient
+from opspilot.llm.factory import provider_client
+from opspilot.settings import Settings, get_settings
 
 LABELS_PATH = Path(__file__).parent / "calibration_sample_human.jsonl"
 REPORTS_DIR = Path(__file__).parent / "reports"
@@ -45,6 +52,7 @@ PASS_THRESHOLD = 4
 KAPPA_GATE = 0.6  # Landis & Koch: 0.61-0.80 "substantial" agreement
 DIMENSIONS = ("faithfulness", "resolution")
 SCALE = (1, 2, 3, 4, 5)
+JUDGES_AT_ONCE = 8
 
 LABEL_DISCLOSURE = (
     "Human scores are reference labels written by the project author, who applied the rubric to each "
@@ -106,14 +114,21 @@ def output_fingerprint(proposal: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(canonical, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
-async def regenerate(items: list[Item], *, judge: bool) -> dict[str, dict[str, Any]]:
-    """Run every labelled (case, arm) through the harness; returns per item: fingerprint + judge scores."""
+async def regenerate(
+    items: list[Item], judge: Settings | None
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """Run every labelled (case, arm) through the harness, then score each output with the judge those settings
+    describe (None: no scores). Returns, per item, the fingerprint and the scores; and which judge it was."""
     cases = {case["case_id"]: case for case in load_cases()}
     missing = sorted({item.case_id for item in items} - set(cases))
     if missing:
         raise ValueError(f"calibration items reference unknown cases: {missing}")
-    harness = await EvalHarness.create(judge=judge)
+    # The labels belong to outputs of the deterministic agent, so that is what writes them for any judge.
+    agent = get_settings().model_copy(update={"llm_provider": "mock"})
+    harness = await EvalHarness.create(agent, judge=False)
     out: dict[str, dict[str, Any]] = {}
+    runs: dict[str, AgentRun] = {}
+    measured: dict[str, Any] = {}
     try:
         for arm in sorted({item.arm for item in items}):
             arm_items = [item for item in items if item.arm == arm]
@@ -127,16 +142,38 @@ async def regenerate(items: list[Item], *, judge: bool) -> dict[str, dict[str, A
                     raise RuntimeError(f"{item.item_id}: the run failed: {result.error}")
                 run = await harness.c.engine.get_run(result.tenant_id, result.run_id)
                 proposal = RunContext.model_validate(run.context).proposal or {}
+                runs[item.item_id] = run
                 out[item.item_id] = {
                     "fingerprint": output_fingerprint(proposal),
-                    "judge": {"faithfulness": result.faithfulness, "resolution": result.resolution},
-                    "judge_rationale": result.judge_rationale,
+                    "judge": dict.fromkeys(DIMENSIONS),
+                    "judge_rationale": None,
                     "decision": proposal.get("decision"),
                     "tool": (proposal.get("action") or {}).get("tool"),
                 }
+        if judge is not None:
+            provider = provider_client(judge, harness.c.catalog)
+            container = judged_by(harness.c, provider)
+            lanes = asyncio.Semaphore(JUDGES_AT_ONCE)
+
+            async def score(item: Item) -> str | None:
+                async with lanes:
+                    judged = await judge_run(container, runs[item.item_id], cases[item.case_id])
+                if judged is None:
+                    return None
+                verdict, completion = judged
+                out[item.item_id]["judge"] = {dim: getattr(verdict, dim) for dim in DIMENSIONS}
+                out[item.item_id]["judge_rationale"] = verdict.rationale
+                return completion.model
+
+            models = await asyncio.gather(*(score(item) for item in items))
+            measured = {
+                "provider": provider.provider,
+                "judge_models": sorted({model for model in models if model}),
+                "spend": spend_report(provider) if isinstance(provider, MeteredLLMClient) else None,
+            }
     finally:
         await harness.aclose()
-    return out
+    return out, measured
 
 
 def _band(kappa: float | None) -> str:
@@ -218,7 +255,9 @@ def render_markdown(report: dict[str, Any]) -> str:
         "# Judge calibration",
         "",
         f"Generated {report['generated_at']} - judge prompt `{report['judge_prompt_version']}` - provider "
-        f"`{report['provider']}` - {agreement_['n']} labelled outputs "
+        f"`{report['provider']}` ({', '.join(report['judge_models'])}"
+        + (f", ${report['spend']['billed_usd']:.4f} billed" if report["spend"] else "")
+        + f") - {agreement_['n']} labelled outputs "
         f"({', '.join(f'{arm}: {count}' for arm, count in report['items_by_arm'].items())}) - gate: "
         f"**{'PASS' if report['gate']['passed'] else 'FAIL'}**",
         "",
@@ -307,9 +346,17 @@ def stamp(items: list[Item], regenerated: dict[str, dict[str, Any]], path: Path 
     return stamped
 
 
-async def run(*, do_stamp: bool) -> int:
+def write_reports(report: dict[str, Any], out_dir: Path, stem: str) -> str:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    markdown = render_markdown(report)
+    (out_dir / f"{stem}.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    (out_dir / f"{stem}.md").write_text(markdown, encoding="utf-8")
+    return markdown
+
+
+async def run(*, do_stamp: bool, judge: Settings, out_dir: Path) -> int:
     items = load_items()
-    regenerated = await regenerate(items, judge=not do_stamp)
+    regenerated, measured = await regenerate(items, None if do_stamp else judge)
     if do_stamp:
         count = stamp(items, regenerated)
         print(f"[calibrate] stamped {count} item(s); fingerprints identify the outputs you labelled")
@@ -327,7 +374,7 @@ async def run(*, do_stamp: bool) -> int:
     report: dict[str, Any] = {
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "judge_prompt_version": JUDGE_PROMPT_VERSION,
-        "provider": get_settings().llm_provider,
+        **measured,
         "label_disclosure": LABEL_DISCLOSURE,
         "labelers": dict(Counter(item.labeler for item in items)),
         "items_by_arm": dict(Counter(item.arm for item in items)),
@@ -348,16 +395,14 @@ async def run(*, do_stamp: bool) -> int:
     if stale:
         failures.append(f"{len(stale)} stale label(s): the agent output changed after labelling")
     report["gate"] = {"passed": not failures, "failures": failures, "kappa_gate": KAPPA_GATE}
-    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-    (REPORTS_DIR / "calibration.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    markdown = render_markdown(report)
-    (REPORTS_DIR / "calibration.md").write_text(markdown, encoding="utf-8")
+    stem = "calibration" if judge.llm_provider == "mock" else f"calibration_{judge.llm_provider}"
+    markdown = write_reports(report, out_dir, stem)
     print(markdown)
     if unstamped:
         print(
             f"[calibrate] warning: {len(unstamped)} item(s) have no fingerprint; run with --stamp after labelling"
         )
-    print(f"[calibrate] wrote {REPORTS_DIR / 'calibration.md'} and {REPORTS_DIR / 'calibration.json'}")
+    print(f"[calibrate] wrote {out_dir / stem}.md and .json")
     return 0 if not failures else 1
 
 
@@ -366,8 +411,22 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--stamp", action="store_true", help="record output fingerprints for unstamped items")
+    parser.add_argument(
+        "--judge",
+        choices=("mock", "anthropic", "openai", "gemini"),
+        default="mock",
+        help="who scores the labelled outputs; a live provider is billed and needs --max-budget-usd",
+    )
+    parser.add_argument("--max-budget-usd", type=float, default=None, help="spend cap for this invocation")
+    parser.add_argument(
+        "--max-total-usd", type=float, default=None, help="cap on everything the spend ledger has recorded"
+    )
+    parser.add_argument("--out", type=Path, default=REPORTS_DIR, help="report directory")
     args = parser.parse_args(argv)
-    return asyncio.run(run(do_stamp=args.stamp))
+    judge = get_settings().model_copy(update={"llm_provider": args.judge})
+    if args.judge != "mock":
+        judge = with_ceiling(judge, max_budget_usd=args.max_budget_usd, max_total_usd=args.max_total_usd)
+    return asyncio.run(run(do_stamp=args.stamp, judge=judge, out_dir=args.out))
 
 
 if __name__ == "__main__":

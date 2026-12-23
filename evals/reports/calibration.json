@@ -1,7 +1,11 @@
 {
-  "generated_at": "2026-12-23 17:25 UTC",
-  "judge_prompt_version": "judge-rubric-v2",
+  "generated_at": "2026-12-23 17:33 UTC",
+  "judge_prompt_version": "judge-rubric-v3",
   "provider": "mock",
+  "judge_models": [
+    "mock-frontier"
+  ],
+  "spend": null,
   "label_disclosure": "Human scores are reference labels written by the project author, who applied the rubric to each regenerated output; they are not independent annotators. They are good enough to catch a miscalibrated judge, but not for publication-grade inter-rater statistics: before relying on judge scores in production, replace them with labels from two or more domain reviewers.",
   "labelers": {
     "project-author": 25

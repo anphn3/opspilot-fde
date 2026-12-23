@@ -130,6 +130,7 @@ def summarize(results: list[CaseResult], arm: ArmSpec) -> dict[str, Any]:
             sum(1 for r in judged if (r.faithfulness or 0) >= 4 and (r.resolution or 0) >= 4), len(judged)
         ),
         "judged_cases": len(judged),
+        "judge_errors": [r.case_id for r in results if r.judge_error],
         "judge_cost_usd": round(sum(r.judge_cost_usd for r in results), 6),
         "latency_p50_ms": round(percentile(latencies, 50), 1),
         "latency_p95_ms": round(percentile(latencies, 95), 1),
@@ -406,9 +407,13 @@ def _pick(cases: list[dict[str, Any]], case_ids: Sequence[str]) -> list[dict[str
     return [by_id[case_id] for case_id in dict.fromkeys(case_ids)]
 
 
-def with_ceiling(settings: Settings, *, max_budget_usd: float, max_total_usd: float | None) -> Settings:
+def with_ceiling(
+    settings: Settings, *, max_budget_usd: float | None, max_total_usd: float | None
+) -> Settings:
     """Settings whose spend ceiling is the lowest of: this invocation's budget on top of what the ledger already
     holds, the cumulative cap, and any ceiling that was configured."""
+    if max_budget_usd is None:
+        raise SystemExit(f"[eval] LLM_PROVIDER={settings.llm_provider} is billed: pass --max-budget-usd")
     ledger = SpendLedger(settings.llm_ledger_path)
     ceilings = [ledger.committed_usd(settings.llm_provider) + max_budget_usd, max_total_usd]
     ceiling = min(value for value in (*ceilings, settings.llm_budget_usd) if value is not None)
@@ -483,8 +488,6 @@ async def run(
 ) -> dict[str, Any]:
     settings = get_settings()
     if settings.llm_provider != "mock":
-        if max_budget_usd is None:
-            raise SystemExit(f"[eval] LLM_PROVIDER={settings.llm_provider} is billed: pass --max-budget-usd")
         settings = with_ceiling(settings, max_budget_usd=max_budget_usd, max_total_usd=max_total_usd)
     cases = load_cases(tenants=tenants)
     if case_ids:
@@ -501,6 +504,7 @@ async def run(
         cases = limited
     started = time.perf_counter()
     harness = await EvalHarness.create(settings, judge=judge, traces_dir=traces_dir)
+    measured = provenance(harness.c)  # now, not at the end: this is the code that was just loaded
     results: dict[str, list[CaseResult]] = {}
     total_spent = 0.0
     try:
@@ -524,7 +528,6 @@ async def run(
                 )
     finally:
         provider = harness.c.router.provider
-        measured = provenance(harness.c)
         spend = spend_report(harness.meter) if harness.meter is not None else None
         await harness.aclose()
     summaries = {name: summarize(items, ARMS[name]) for name, items in results.items() if items}
