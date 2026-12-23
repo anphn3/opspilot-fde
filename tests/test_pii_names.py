@@ -13,7 +13,7 @@ from opspilot.core.pii import TOKEN_PATTERN, PIIDetector, contains_raw_pii
 from opspilot.llm.base import LLMMessage, LLMRequest
 from opspilot.services import Container
 from tests.conftest import ContainerFactory
-from tests.support import PayloadRecorder, context_of, principal, rows, start_case
+from tests.support import PayloadRecorder, context_of, principal, rows, start_case, stored_text
 
 NAME = "Maya Thompson"
 SPEC = PIISpec(personal_fields={"patient_name": PIIType.NAME})
@@ -102,6 +102,23 @@ async def test_no_model_and_no_checkpoint_sees_a_patients_name(
         container.registry.get(run.tenant_id), context_of(run), "approve_prior_auth", {}
     )
     assert seen["evidence"]["get_encounter"]["patient_name"] == NAME
+
+
+async def test_a_letter_that_names_the_patient_is_stored_without_the_name(
+    container: Container, cases: dict[str, dict[str, Any]]
+) -> None:
+    """The record says who the patient is, and the referral letter in it says so in a sentence. The model never saw
+    that name; the trace and the checkpoints did."""
+    letter = f"{NAME} has had back pain for six weeks. THOMPSON, MAYA is allergic to latex. See Thompson St."
+    record = {"ehr": {"encounters": {"ENC-40017": {"referral_text": letter}}}}
+    container.mock_state.reset("meridian-health", record)
+    run = await start_case(container, cases["meridian-006"], reset=False)
+    evidence = context_of(run).evidence_by_tool()["get_encounter"]
+    token = evidence["patient_name"]
+    assert evidence["referral_text"] == (
+        f"{token} has had back pain for six weeks. {token} is allergic to latex. See Thompson St."
+    )
+    assert "maya" not in (await stored_text(container, run.id)).casefold()
 
 
 async def test_other_tenants_keep_their_fields(

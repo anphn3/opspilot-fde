@@ -6,7 +6,7 @@ Invariants enforced here (not in prompts):
   does so exclusively in the policy-approved commit step) and only with an idempotency key;
 * arguments are validated against the tool's Pydantic schema *after* PII detokenization - this is
   the only sink where raw PII is restored, right before the connector call;
-* outputs are schema-validated and PII-redacted before they are stored or shown to a model.
+* outputs are schema-validated, and outputs and errors PII-redacted, before they are stored or shown to a model.
 """
 
 from __future__ import annotations
@@ -27,8 +27,8 @@ from opspilot.core.errors import (
     ToolNotFoundError,
 )
 from opspilot.core.jsonutil import fingerprint
-from opspilot.core.pii import PIIRedactor, PIIVault
-from opspilot.tools.connectors import ConnectorRegistry, HttpConnector
+from opspilot.core.pii import PIIRedactor, PIIVault, tokens_in
+from opspilot.tools.connectors import ConnectorRegistry, ConnectorResponse, HttpConnector
 from opspilot.tools.idempotency import IdempotencyStore
 from opspilot.tools.library import TOOL_LIBRARY, ToolSpec
 
@@ -79,8 +79,18 @@ class ToolExecutor:
         return TOOL_LIBRARY[tool]
 
     async def validate_args(self, tenant: TenantConfig, tool: str, args: dict[str, Any]) -> dict[str, Any]:
-        """Detokenize + schema-validate; returns raw (PII-restored) normalized args. Raises ToolArgumentError."""
+        """Detokenize + schema-validate; returns raw (PII-restored) normalized args. Raises ToolArgumentError.
+
+        Free text and account fields are restored, the names of records are not. A name ends up in URLs and in "not
+        found" messages, and a token is visible to people who may not see its value: typed in place of an invoice
+        number, it would be a way to read the value."""
         spec = self.spec_for(tenant, tool)
+        for name in (*spec.path_params, *spec.targets):
+            if tokens_in(args.get(name)):
+                raise ToolArgumentError(
+                    f"invalid arguments for {tool}: {name}: personal data cannot name a record",
+                    details={"tool": tool},
+                )
         raw = await self._vault.detokenize_obj(tenant.tenant_id, args)
         try:
             validated = spec.input_model.model_validate(raw)
@@ -126,9 +136,9 @@ class ToolExecutor:
             assert binding is not None
             connector = self._connectors.get(tenant, binding.connector)
             if spec.side_effect:
-                output = await self._mutate(tenant, spec, connector, args, call.idempotency_key or "", result)
+                output = await self._mutate(tenant, call, spec, connector, args, result)
             else:
-                output = await self._read(spec, connector, args, result)
+                output = await self._read(tenant, call, spec, connector, args, result)
         except ToolError as exc:
             result.error = exc.message
             result.error_code = exc.code
@@ -138,7 +148,9 @@ class ToolExecutor:
             if isinstance(exc, ToolArgumentError):
                 raise
             return result
-        redacted, count = await self._redactor.redact_obj(tenant.tenant_id, tenant.pii, output)
+        redacted, count = await self._redactor.redact_obj(
+            tenant.tenant_id, tenant.pii, output, sent=call.args
+        )
         result.ok = True
         result.output = redacted
         result.redactions = count
@@ -159,44 +171,72 @@ class ToolExecutor:
                 f"{spec.name}: downstream returned an unexpected payload ({exc.error_count()} errors)"
             ) from exc
 
+    async def _request(
+        self,
+        tenant: TenantConfig,
+        call: ToolCallRequest,
+        connector: HttpConnector,
+        method: str,
+        path: str,
+        **options: Any,
+    ) -> ConnectorResponse:
+        """One request to a system of record. Its refusal is stored and shown like any other answer, and may quote
+        what it was sent."""
+        try:
+            return await connector.request(method, path, **options)
+        except ToolError as exc:
+            (message, details), _ = await self._redactor.redact_obj(
+                tenant.tenant_id, tenant.pii, [exc.message, exc.details], sent=call.args
+            )
+            raise type(exc)(message, details=details) from None  # a chained traceback would log the original
+
     async def _read(
-        self, spec: ToolSpec, connector: HttpConnector, args: dict[str, Any], result: ToolResult
+        self,
+        tenant: TenantConfig,
+        call: ToolCallRequest,
+        spec: ToolSpec,
+        connector: HttpConnector,
+        args: dict[str, Any],
+        result: ToolResult,
     ) -> dict[str, Any]:
         path, params = self._path(spec, args)
-        response = await connector.request(spec.method, path, params=params or None, mutating=False)
+        response = await self._request(
+            tenant, call, connector, spec.method, path, params=params or None, mutating=False
+        )
         result.attempts = response.attempts
         return self._validate_output(spec, response.body)
 
     async def _mutate(
         self,
         tenant: TenantConfig,
+        call: ToolCallRequest,
         spec: ToolSpec,
         connector: HttpConnector,
         args: dict[str, Any],
-        key: str,
         result: ToolResult,
     ) -> dict[str, Any]:
+        key = call.idempotency_key or ""
         path, body = self._path(spec, args)
         body = {**body, "reference": key}
 
         async def finalize(payload: Any) -> dict[str, Any]:
             # The idempotency table stores (and replays) the redacted receipt: no raw PII at rest there.
             redacted, _ = await self._redactor.redact_obj(
-                tenant.tenant_id, tenant.pii, self._validate_output(spec, payload)
+                tenant.tenant_id, tenant.pii, self._validate_output(spec, payload), sent=call.args
             )
             return dict(redacted)
 
         async def operation() -> dict[str, Any]:
-            response = await connector.request(
-                spec.method, path, json_body=body, mutating=True, idempotency_key=key
+            response = await self._request(
+                tenant, call, connector, spec.method, path, json_body=body, mutating=True, idempotency_key=key
             )
             return await finalize(response.body)
 
         async def reconcile() -> dict[str, Any] | None:
             if spec.reconcile_path is None:
                 return None
-            response = await connector.request(
-                "GET", spec.reconcile_path, params={"reference": key}, mutating=False
+            response = await self._request(
+                tenant, call, connector, "GET", spec.reconcile_path, params={"reference": key}, mutating=False
             )
             items = response.body.get("items", []) if isinstance(response.body, dict) else []
             return await finalize(items[0]) if items else None

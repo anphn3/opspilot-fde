@@ -15,8 +15,10 @@ past the detector: the whole original span is replaced, and the token is derived
 so an SSN written with non-breaking hyphens (U+2011) gets the same token as `512-48-7731`.
 
 Names have no pattern. They are found by the record field they stand in (`personal_fields` in the tenant's YAML) or by
-a label in front of them, and `mask_known_names` then finds them wherever else a payload spells them out. A name that
-only ever appears in running text is not recognised.
+a label in front of them, and `mask_known_names` then finds them wherever else a payload, or the record itself, spells
+them out. A name that only ever appears in running text is not recognised.
+
+A value is recognised by what surrounds it, so a text is redacted before it is cut, never after: see `redact_text`.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ import hashlib
 import hmac
 import re
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
@@ -35,7 +37,7 @@ from sqlalchemy import select
 
 from opspilot.core.config import PIISpec, PIIType
 from opspilot.core.db import Database
-from opspilot.core.jsonutil import new_id
+from opspilot.core.jsonutil import new_id, string_leaves
 from opspilot.core.models import PIIVaultEntry
 
 TOKEN_PATTERN = re.compile(r"\[\[PII:([A-Z_]+):([0-9a-f]{12})\]\]")
@@ -304,32 +306,27 @@ class PIIVault:
         return TOKEN_PATTERN.sub(lambda m: mapping.get(m.group(0), m.group(0)), text)
 
     async def detokenize_obj(self, tenant_id: str, value: Any) -> Any:
-        tokens: set[str] = set()
-        _collect_tokens(value, tokens)
+        tokens = tokens_in(value)
         if not tokens:
             return value
         mapping = await self.resolve(tenant_id, tokens)
-        return _replace_tokens(value, mapping)
+        return _map_strings(
+            value, lambda text: TOKEN_PATTERN.sub(lambda m: mapping.get(m.group(0), m.group(0)), text)
+        )
 
 
-def _collect_tokens(value: Any, sink: set[str]) -> None:
+def tokens_in(value: Any) -> set[str]:
+    return {m.group(0) for _, text in string_leaves(value) for m in TOKEN_PATTERN.finditer(text)}
+
+
+def _map_strings(value: Any, change: Callable[[str], str]) -> Any:
+    """`value` with every non-empty string changed, in the order of `string_leaves`."""
     if isinstance(value, str):
-        sink.update(m.group(0) for m in TOKEN_PATTERN.finditer(value))
-    elif isinstance(value, dict):
-        for item in value.values():
-            _collect_tokens(item, sink)
-    elif isinstance(value, list | tuple):
-        for item in value:
-            _collect_tokens(item, sink)
-
-
-def _replace_tokens(value: Any, mapping: dict[str, str]) -> Any:
-    if isinstance(value, str):
-        return TOKEN_PATTERN.sub(lambda m: mapping.get(m.group(0), m.group(0)), value)
+        return change(value) if value else value
     if isinstance(value, dict):
-        return {key: _replace_tokens(item, mapping) for key, item in value.items()}
+        return {key: _map_strings(item, change) for key, item in value.items()}
     if isinstance(value, list | tuple):
-        return [_replace_tokens(item, mapping) for item in value]
+        return [_map_strings(item, change) for item in value]
     return value
 
 
@@ -341,12 +338,17 @@ class PIIRedactor:
     def vault(self) -> PIIVault:
         return self._vault
 
-    def _redact_pure(self, tenant_id: str, spec: PIISpec, text: str) -> RedactionResult:
+    def _redact_pure(
+        self, tenant_id: str, spec: PIISpec, text: str, window: tuple[int, int] | None = None
+    ) -> RedactionResult:
         detections = PIIDetector(spec).detect(text)
-        if not detections:
-            return RedactionResult(text=text, entities=())
+        cursor, stop = window or (0, len(text))
+        if window is not None:
+            for known in TOKEN_PATTERN.finditer(text):
+                cursor = known.start() if known.start() < cursor < known.end() else cursor
+                stop = known.end() if known.start() < stop < known.end() else stop
+            detections = [item for item in detections if item.start < stop and cursor < item.end]
         pieces: list[str] = []
-        cursor = 0
         entities: list[tuple[str, PIIType, str]] = []
         for detection in detections:
             token = self._vault.token_for(tenant_id, detection.entity_type, detection.canonical)
@@ -354,19 +356,38 @@ class PIIRedactor:
             pieces.append(token)
             cursor = detection.end
             entities.append((token, detection.entity_type, detection.value))
-        pieces.append(text[cursor:])
+        pieces.append(text[cursor:stop])
         return RedactionResult(text="".join(pieces), entities=tuple(entities))
 
-    async def redact_text(self, tenant_id: str, spec: PIISpec, text: str) -> RedactionResult:
-        result = self._redact_pure(tenant_id, spec, text)
+    async def redact_text(
+        self, tenant_id: str, spec: PIISpec, text: str, window: tuple[int, int] | None = None
+    ) -> RedactionResult:
+        """`text`, or the part of it between the offsets in `window`, with tokens for the personal data in it.
+
+        Values are looked for in all of `text` either way: half an account number, or a whole one without the word
+        "account" in front of it, looks like any other number."""
+        result = self._redact_pure(tenant_id, spec, text, window)
         await self._vault.store(tenant_id, result.entities)
         return result
 
-    async def redact_obj(self, tenant_id: str, spec: PIISpec, value: Any) -> tuple[Any, int]:
+    async def redact_obj(
+        self, tenant_id: str, spec: PIISpec, value: Any, *, sent: Any = None
+    ) -> tuple[Any, int]:
+        """A JSON-like value with tokens for the personal data in it, and how many were put in.
+
+        Two kinds of value are found without looking like personal data: a name that a field or a token elsewhere in
+        `value` gives away, and whatever was restored for the request `sent`, if `value` is the answer to one: a
+        receipt repeats the bare account number."""
         collected: list[tuple[str, PIIType, str]] = []
+        restored = await self._vault.resolve(tenant_id, tokens_in(sent))
+        repeated = 0
 
         def walk(item: Any, personal: PIIType | None = None) -> Any:
+            nonlocal repeated
             if isinstance(item, str):
+                for token, raw in restored.items():
+                    item, hits = re.subn(rf"(?<!\w){re.escape(raw)}(?!\w)", token, item)
+                    repeated += hits
                 if personal is not None and item.strip() and not TOKEN_PATTERN.search(item):
                     token = self._vault.token_for(tenant_id, personal, detection_view(item)[0])
                     collected.append((token, personal, item))
@@ -382,7 +403,11 @@ class PIIRedactor:
 
         redacted = walk(value)
         await self._vault.store(tenant_id, collected)
-        return redacted, len(collected)
+        texts, names = await self.mask_known_names(tenant_id, [text for _, text in string_leaves(redacted)])
+        if names:
+            masked = iter(texts)
+            redacted = _map_strings(redacted, lambda _: next(masked))
+        return redacted, len(collected) + repeated + names
 
     async def mask_known_names(self, tenant_id: str, texts: Sequence[str]) -> tuple[list[str], int]:
         """Replace names wherever they are written out, once a token in one of `texts` shows that they are names: the

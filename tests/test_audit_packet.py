@@ -126,10 +126,25 @@ async def test_a_packet_holds_no_personal_data_whoever_asks(
             params={"format": rendering},
             headers=bearer(container, "meridian-health", user_id),
         )
-        assert leaked_values(response.text, (*MERIDIAN_PLANTED_PII, "Maya Thompson")) == []
+        assert leaked_values(response.text, MERIDIAN_PLANTED_PII) == []
         assert contains_raw_pii(response.text) == []
     packet = read_packet(response.text)
     assert packet["personal_data"]["values_by_type"] == {"EMAIL": 1, "NAME": 1, "PHONE": 1, "SSN": 1}
+    assert packet["personal_data"]["replaced_on_export"] == 0  # everything had been replaced long before
+
+
+async def test_a_name_that_was_recognized_too_late_is_masked_and_owned_up_to(
+    container: Container, api: httpx.AsyncClient, cases: dict[str, dict[str, Any]]
+) -> None:
+    """Until the record is read, nothing says that "Maya Thompson" in the request is a patient: the planner saw it. The
+    file must not show the name, and must not claim that no model did."""
+    case = cases["meridian-006"]
+    run = await start_case(container, case, text=f"{case['request']['text']} It is for Maya Thompson.")
+    document = (await fetch(container, api, run, "markdown")).text
+    assert "Thompson" not in document
+    assert read_packet(document)["personal_data"]["replaced_on_export"] == 1
+    assert "1 more occurrence could be recognized only when this packet was issued" in document
+    assert (await verify(container, api, document))["status"] == "authentic"
 
 
 async def test_runs_that_ended_early_have_a_packet_too(

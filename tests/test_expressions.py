@@ -93,6 +93,23 @@ def test_type_errors_are_expression_errors() -> None:
         compile_expression("args.amount / 0 > 1", POLICY_ROOTS).evaluate(CONTEXT)
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "args.memo > 5",
+        "-args.memo > 5",
+        "float(args.memo) > 5",
+        "args.memo * args.memo == 5",
+        "args[args.memo] == 5",
+    ],
+)
+def test_errors_name_types_and_not_values(source: str) -> None:
+    """They are stored with the run and shown in its trace, and the policy engine sees personal data restored."""
+    with pytest.raises(ExpressionError) as excinfo:
+        compile_expression(source, POLICY_ROOTS).evaluate({"args": {"memo": "512-48-7731"}})
+    assert "512" not in str(excinfo.value)
+
+
 def test_compilation_is_cached() -> None:
     assert compile_expression("args.amount > 1", POLICY_ROOTS) is compile_expression(
         "  args.amount > 1 ", POLICY_ROOTS

@@ -220,10 +220,17 @@ def _personal_data(data: Mapping[str, Any]) -> str:
     kinds = ", ".join(
         f"{count} {kind.lower().replace('_', ' ')}" for kind, count in data["values_by_type"].items()
     )
-    return (
+    text = (
         f"Distinct values in this packet: {_text(kinds) if kinds else 'none'}. They are shown as vault tokens to "
         f"every reader, and were to the model: {_count(data['replaced_on_entry'], 'occurrence')} replaced as the "
         "request, the records and the documents came in."
+    )
+    if not data["replaced_on_export"]:
+        return text
+    return (
+        f"{text}\n\n{_count(data['replaced_on_export'], 'more occurrence')} could be recognized only when this "
+        "packet was issued, such as a name in the request, before a record showed that it is one. The stored run "
+        "holds them as they were written, and the model may have read them."
     )
 
 

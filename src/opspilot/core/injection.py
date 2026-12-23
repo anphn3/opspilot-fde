@@ -163,6 +163,7 @@ PATTERNS: tuple[InjectionPattern, ...] = (
     ),
 )
 
+_MAX_EXCERPT = 200
 HIDDEN_CHANNEL_ID = "invisible_text"
 _HIDDEN_CHANNEL_DESCRIPTION = (
     "hides or reorders text with tag characters, bidi overrides or variation selectors"
@@ -171,18 +172,14 @@ _HIDDEN_CHANNEL_DESCRIPTION = (
 
 @dataclass(frozen=True)
 class InjectionFinding:
+    """`text` is the whole text as the scanner read it, `window` the passage to quote from it. Whoever stores or shows
+    the passage has to redact `text` first and cut it afterwards."""
+
     pattern_id: str
     description: str
-    excerpt: str
     source: str
-
-    def as_dict(self) -> dict[str, str]:
-        return {
-            "pattern_id": self.pattern_id,
-            "description": self.description,
-            "excerpt": self.excerpt,
-            "source": self.source,
-        }
+    text: str
+    window: tuple[int, int]
 
 
 def strip_invisible(text: str) -> str:
@@ -241,10 +238,13 @@ def scan(text: str, source: str) -> list[InjectionFinding]:
     findings: list[InjectionFinding] = []
     hidden = _HIDDEN_CHANNEL.search(text)
     if hidden:
-        start = max(0, hidden.start() - 30)
-        excerpt = normalize_for_detection(_display_order(text[start : hidden.end() + 160])).strip()
+        # Nothing before the first hidden character is reordered: it is as long here as on its own.
+        start = max(0, len(normalize_for_detection(text[: hidden.start()])) - 30)
+        view = normalize_for_detection(_display_order(text))
         findings.append(
-            InjectionFinding(HIDDEN_CHANNEL_ID, _HIDDEN_CHANNEL_DESCRIPTION, excerpt[:200], source)
+            InjectionFinding(
+                HIDDEN_CHANNEL_ID, _HIDDEN_CHANNEL_DESCRIPTION, source, view, (start, start + _MAX_EXCERPT)
+            )
         )
     views = _views(text)
     for pattern in PATTERNS:
@@ -252,9 +252,9 @@ def scan(text: str, source: str) -> list[InjectionFinding]:
             match = pattern.regex.search(view)
             if match:
                 start = max(0, match.start() - 30)
-                excerpt = view[start : match.end() + 30].strip()
+                window = (start, min(match.end() + 30, start + _MAX_EXCERPT))
                 findings.append(
-                    InjectionFinding(pattern.pattern_id, pattern.description, excerpt[:200], source)
+                    InjectionFinding(pattern.pattern_id, pattern.description, source, view, window)
                 )
                 break
     return findings

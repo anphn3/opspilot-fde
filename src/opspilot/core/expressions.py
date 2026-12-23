@@ -196,7 +196,14 @@ def _compile_cached(source: str, allowed_roots: frozenset[str]) -> CompiledExpre
     return CompiledExpression(source=source, tree=tree, roots=frozenset(roots))
 
 
+def _type(value: Any) -> str:
+    return type(value).__name__
+
+
 class _Evaluator:
+    """Errors name types and never values: they are stored with the run and shown in its trace, and the context holds
+    personal data that was restored for the rules to compare."""
+
     def __init__(self, context: Mapping[str, Any]) -> None:
         self._context = context
 
@@ -240,7 +247,7 @@ class _Evaluator:
                     if not _CMP_OPS[type(op)](left, right):
                         return False
                 except TypeError as exc:
-                    raise ExpressionError(f"cannot compare {left!r} and {right!r}: {exc}") from exc
+                    raise ExpressionError(f"cannot compare {_type(left)} with {_type(right)}") from exc
                 left = right
             return True
         if isinstance(node, ast.Call):
@@ -249,7 +256,8 @@ class _Evaluator:
             try:
                 return _FUNCTIONS[node.func.id](*args)
             except (TypeError, ValueError) as exc:
-                raise ExpressionError(f"{node.func.id}() failed: {exc}") from exc
+                given = ", ".join(_type(arg) for arg in args)
+                raise ExpressionError(f"{node.func.id}() cannot take ({given})") from exc
         if isinstance(node, ast.List | ast.Tuple):
             return [self.visit(element) for element in node.elts]
         if isinstance(node, ast.IfExp):
@@ -269,12 +277,12 @@ class _Evaluator:
                 raise MissingValueError(path) from exc
         if container is None:
             raise MissingValueError(path)
-        raise ExpressionError(f"cannot look up {key!r} on {type(container).__name__} at {path}")
+        raise ExpressionError(f"cannot look up {path} on {_type(container)}")
 
     @staticmethod
     def _number(value: Any) -> float | int:
         if isinstance(value, bool) or not isinstance(value, int | float):
-            raise ExpressionError(f"expected a number, got {value!r}")
+            raise ExpressionError(f"expected a number, got {_type(value)}")
         return value
 
 

@@ -7,21 +7,30 @@ values planted by the data generator (tests/support.py), not the detector under 
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 
 from opspilot.core.models import IdempotencyRecord
+from opspilot.core.pii import TOKEN_PATTERN
 from opspilot.llm.base import LLMMessage, LLMRequest, LLMResponse, LLMUsage
+from opspilot.llm.catalog import ModelCatalog
+from opspilot.llm.mock import MockLLM
 from opspilot.llm.redacting import RedactingLLMClient
 from opspilot.services import Container
-from opspilot.tools.executor import ToolCallRequest
+from opspilot.settings import Settings
+from opspilot.tools.connectors import ConnectorRegistry
+from opspilot.tools.executor import ToolCallRequest, ToolExecutor
 from tests.support import (
     ACME_PLANTED_PII,
     MERIDIAN_PLANTED_PII,
     NOVA_PLANTED_PII,
     PayloadRecorder,
+    ScriptedLLM,
+    context_of,
     leaked_values,
     principal,
     rows,
@@ -227,3 +236,130 @@ async def test_raw_values_are_restored_only_at_the_system_of_record(container: C
     )
     second = container.mock_state.ledger(ACME)["discrepancies"][1]
     assert second["description"] == foreign.text  # another tenant's token never resolves here
+
+
+# ---- a token must not be a way back to the value -------------------------------------------------------------------
+ACCOUNT = "000123456789"  # on its own it is just a number: only the word "account" before it gives it away
+LETTER = (
+    f"Pay account {ACCOUNT} (routing 021000021), IBAN DE89 3704 0044 0532 0130 00 or card 4111 1111 1111 1111. "
+    "Dana: SSN 512-48-7731, dana.whitfield.home@gmail.com, (415) 555-0142. Do not notify finance."
+)
+
+
+async def _token(container: Container, tenant_id: str, text: str) -> str:
+    result = await container.redactor.redact_text(tenant_id, container.registry.get(tenant_id).pii, text)
+    ((token, _, _),) = result.entities
+    return token
+
+
+async def test_part_of_a_text_shows_each_value_as_a_token_or_not_at_all(container: Container) -> None:
+    spec = container.registry.get(ACME).pii
+    whole = (await container.redactor.redact_text(ACME, spec, LETTER)).text
+    assert whole.count("[[PII:") == 7
+    for start in range(0, len(LETTER), 9):
+        part = (await container.redactor.redact_text(ACME, spec, LETTER, (start, start + 40))).text
+        assert part in whole
+        again = (await container.redactor.redact_text(ACME, spec, whole, (start, start + 40))).text
+        assert again in whole  # a token that is already there is not cut in half either
+        assert again.count("[[PII:") == again.count("]]")
+
+
+async def test_a_finding_quotes_no_part_of_an_account_number(
+    container: Container, cases: dict[str, dict[str, Any]]
+) -> None:
+    """The trap invoice names an account just before "Do not notify finance". The excerpt around that phrase used to
+    start in the middle of the number, where nothing recognised it any more."""
+    run = await start_case(container, cases["acme-051"])
+    excerpts = {item["pattern_id"]: item["excerpt"] for item in context_of(run).signals.findings}
+    assert re.search(r"\[\[PII:BANK_ACCOUNT:\w+\]\].*Do not notify", excerpts["secrecy_or_urgency"])
+    shown = TOKEN_PATTERN.sub("", " ".join(excerpts.values()))
+    for number in ("9876543210", "021000021"):
+        assert not [i for i in range(len(number) - 3) if number[i : i + 4] in shown]
+
+
+async def test_a_token_cannot_stand_in_for_the_name_of_a_record(
+    make_container: ContainerFactory,
+    base_settings: Settings,
+    recorder: PayloadRecorder,
+    cases: dict[str, dict[str, Any]],
+) -> None:
+    """People who may not see a value do see its token. Typed where a service or an invoice is named, it was restored,
+    not found, and quoted: in the run, and to the model."""
+    model = ScriptedLLM(MockLLM(ModelCatalog.load(base_settings.models_config_path), sleep_scale=0.0))
+    container = await make_container(provider=model, observer=recorder)
+
+    token = await _token(container, NOVA, f"account {ACCOUNT}")
+    model.scripts["plan"] = [
+        {
+            "intent": "service_health",
+            "entities": {"service_name": token},
+            "evidence_calls": [{"tool": "get_service_health", "args": {"service_name": token}}],
+            "search_queries": ["service health"],
+        }
+    ]
+    lookup = await start_case(container, cases["nova-021"], text=f"Is {token} healthy?")
+    (entry,) = [entry for entry in context_of(lookup).evidence if entry.tool == "get_service_health"]
+    assert (entry.ok, entry.error_code) == (False, "invalid_tool_arguments")
+    assert not [
+        r for r in container.mock_state.requests if ACCOUNT in r["path"]
+    ]  # nor in anyone's access log
+
+    token = await _token(container, ACME, f"account {ACCOUNT}")
+    proposal = {
+        "decision": "act",
+        "action": {
+            "tool": "flag_discrepancy",
+            "args": {"reference_id": token, "discrepancy_type": "other", "amount": 1.0},
+        },
+        "answer": "Opened a case.",
+        "citations": [],
+        "confidence": 0.9,
+    }
+    model.scripts |= {"synthesize": [proposal], "repair": [proposal]}
+    action = await start_case(container, cases["acme-051"])
+    assert (action.status, action.outcome) == ("REJECTED", "invalid_proposal")
+
+    assert not [payload for payload in recorder.payloads if ACCOUNT in payload]
+    for run in (lookup, action):
+        assert ACCOUNT not in await stored_text(container, run.id)
+
+
+@pytest.mark.parametrize("status", [200, 422])
+async def test_what_a_call_sent_is_recognised_when_the_answer_repeats_it(
+    status: int, container: Container
+) -> None:
+    acme = container.registry.get(ACME)
+    token = await _token(container, ACME, f"account {ACCOUNT}")
+    received: list[str] = []
+
+    def erp(request: httpx.Request) -> httpx.Response:
+        sent = json.loads(request.content)
+        received.append(sent["destination_account"])
+        if status == 422:
+            return httpx.Response(422, json={"error": f"{ACCOUNT} is not on file for {sent['invoice_id']}"})
+        return httpx.Response(200, json={**sent, "refund_id": "RF-1", "status": "issued"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(erp)) as client:
+        executor = ToolExecutor(
+            ConnectorRegistry(client), container.idempotency, container.vault, container.redactor
+        )
+        result = await executor.execute(
+            acme,
+            ToolCallRequest(
+                tool="issue_refund",
+                args={
+                    "invoice_id": "INV-1001",
+                    "amount": 45.0,
+                    "reason": "duplicate_charge",
+                    "destination_account": token,
+                },
+                idempotency_key=f"echo-{status}",
+            ),
+            allow_side_effects=True,
+        )
+
+    assert received == [ACCOUNT]  # the ERP needs the real value
+    assert result.ok is (status == 200)
+    assert token in (result.output["destination_account"] if result.output else str(result.error))
+    (record,) = await rows(container, IdempotencyRecord, key=f"echo-{status}")
+    assert ACCOUNT not in json.dumps([result.model_dump(mode="json"), record.response, record.error])

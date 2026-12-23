@@ -217,7 +217,7 @@ class AgentEngine:
             system_prompt_version=tenant.system_prompt.version,
         )
         ctx.signals.pii_redactions = redacted.count
-        ctx.signals.add_findings([f.as_dict() for f in scan(redacted.text, "user_request")])
+        ctx.signals.add_findings(await self._scan(tenant, redacted.text, "user_request"))
         run_id = new_id()
         values = {
             "id": run_id,
@@ -499,10 +499,10 @@ class AgentEngine:
         for chunk in result.chunks:
             # Title and section heading reach the model as block attributes: scan them with the body.
             text = f"{chunk.doc_title}\n{chunk.section}\n{chunk.content}"
-            findings = scan(text, f"document:{chunk.doc_id}:p{chunk.page_number}")
+            findings = await self._scan(tenant, text, f"document:{chunk.doc_id}:p{chunk.page_number}")
             if findings:
                 flagged.add(chunk.chunk_id)
-                ctx.signals.add_findings([await self._safe_finding(tenant, f.as_dict()) for f in findings])
+                ctx.signals.add_findings(findings)
         ctx.retrieval = RetrievalState(
             queries=result.queries,
             backend=result.backend,
@@ -597,8 +597,7 @@ class AgentEngine:
             # Declared free-text fields are not the only attacker-reachable strings: customer names, ticket
             # reporters and nested line-item descriptions are typed by outsiders too. Scan every string.
             for path, value in string_leaves(entry.output):
-                findings = scan(value, f"{tool}.{path}")
-                ctx.signals.add_findings([f.as_dict() for f in findings])
+                ctx.signals.add_findings(await self._scan(tenant, value, f"{tool}.{path}"))
         self._chain(tenant, ctx)
         tool_io = {
             "tool": tool,
@@ -1264,9 +1263,22 @@ class AgentEngine:
                 )
             ).scalar_one_or_none()
 
-    async def _safe_finding(self, tenant: TenantConfig, finding: dict[str, str]) -> dict[str, str]:
-        excerpt = await self.s.redactor.redact_text(tenant.tenant_id, tenant.pii, finding.get("excerpt", ""))
-        return {**finding, "excerpt": excerpt.text}
+    async def _scan(self, tenant: TenantConfig, text: str, source: str) -> list[dict[str, str]]:
+        """What the injection tripwire finds in an untrusted text, fit to be stored and shown."""
+        found: list[dict[str, str]] = []
+        for finding in scan(text, source):
+            quoted = await self.s.redactor.redact_text(
+                tenant.tenant_id, tenant.pii, finding.text, finding.window
+            )
+            found.append(
+                {
+                    "pattern_id": finding.pattern_id,
+                    "description": finding.description,
+                    "excerpt": quoted.text.strip(),
+                    "source": finding.source,
+                }
+            )
+        return found
 
     @staticmethod
     def _add_usage(ctx: RunContext, completion: RoutedCompletion) -> None:

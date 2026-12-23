@@ -199,10 +199,13 @@ class AuditPackets:
                 for event in audit
             ],
         }
-        # Stored records are tokenized already. This is the last gate before a file leaves the system.
-        tokenized, _ = await self.s.redactor.redact_obj(tenant.tenant_id, tenant.pii, to_jsonable(content))
+        # Stored records are tokenized already. This is the last gate before a file leaves the system, and whatever it
+        # still finds was missed until now: the packet has to say so.
+        tokenized, missed = await self.s.redactor.redact_obj(
+            tenant.tenant_id, tenant.pii, to_jsonable(content)
+        )
         replaced = ctx.request.redactions + sum(step.redactions_applied for step in steps)
-        packet: Packet = {**tokenized, "personal_data": _personal_data(tokenized, replaced)}
+        packet: Packet = {**tokenized, "personal_data": _personal_data(tokenized, replaced, missed)}
         packet["integrity"] = {
             "checkpoints": self.s.seal.check(steps, run.last_seal).model_dump(),
             "checksum": checksum_of(packet),
@@ -337,12 +340,13 @@ def _checkpoint(step: AgentStep) -> dict[str, Any]:
     }
 
 
-def _personal_data(tokenized: Any, replaced: int) -> dict[str, Any]:
+def _personal_data(tokenized: Any, replaced: int, missed: int) -> dict[str, Any]:
     tokens = {match.group(0): match.group(1) for match in TOKEN_PATTERN.finditer(canonical_json(tokenized))}
     return {
         "shown_as": "vault tokens, for every reader",
         "values_by_type": dict(sorted(Counter(tokens.values()).items())),
         "replaced_on_entry": replaced,  # in the request, in system records and in documents, every time they came in
+        "replaced_on_export": missed,  # stored as they were written, and recognized only for this file
     }
 
 
