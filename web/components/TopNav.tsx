@@ -15,6 +15,7 @@ const LINKS = [
   { href: "/console", label: "Live console" },
   { href: "/approvals", label: "HITL inbox" },
   { href: "/traces", label: "Traces & cost" },
+  { href: "/simulator", label: "Policy simulator" },
   { href: "/evals", label: "Evals & routing" },
 ];
 
@@ -71,7 +72,7 @@ function PersonaSwitcher() {
   const ready = catalog !== null;
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex-none">
-      <span className="hidden text-meta text-ink-2 lg:inline" aria-hidden="true">
+      <span className="hidden text-meta text-ink-2 2xl:inline" aria-hidden="true">
         Acting as
       </span>
       <label className="sr-only" htmlFor="tenant-select">
@@ -79,7 +80,7 @@ function PersonaSwitcher() {
       </label>
       <select
         id="tenant-select"
-        className={`${controlClass} w-full min-w-0 text-meta sm:w-68`}
+        className={`${controlClass} w-full min-w-0 truncate text-meta sm:w-60 min-[90rem]:w-68`}
         value={session?.tenantId ?? ""}
         disabled={!ready || signingIn}
         onChange={(event) => {
@@ -100,7 +101,7 @@ function PersonaSwitcher() {
       </label>
       <select
         id="persona-select"
-        className={`${controlClass} w-full min-w-0 text-meta sm:w-68`}
+        className={`${controlClass} w-full min-w-0 truncate text-meta sm:w-60 min-[90rem]:w-68`}
         value={session?.userId ?? ""}
         disabled={signingIn || !tenant}
         onChange={(event) => {
@@ -136,12 +137,12 @@ export function TopNav() {
   return (
     <>
       <header className="border-b border-line bg-page lg:sticky lg:top-0 lg:z-30">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-8 px-4 sm:px-6">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-6 px-4 sm:px-6">
           <Link href="/console" className="flex h-13 items-center gap-2 text-sm font-semibold text-ink">
             <BrandMark />
             OpsPilot
           </Link>
-          <nav ref={nav} aria-label="Main" className="relative -mx-4 flex w-[calc(100%+2rem)] gap-6 overflow-x-auto px-4 sm:mx-0 sm:w-auto sm:px-0">
+          <nav ref={nav} aria-label="Main" className="relative -mx-4 flex w-[calc(100%+2rem)] gap-5 overflow-x-auto px-4 sm:mx-0 sm:w-auto sm:px-0">
             {LINKS.map((link) => {
               const active = pathname === link.href || pathname.startsWith(`${link.href}/`);
               return (
@@ -161,9 +162,9 @@ export function TopNav() {
           <div className="flex w-full items-center gap-3 py-2 sm:ml-auto sm:w-auto">
             <PersonaSwitcher />
             {catalog && (
-              <span className="hidden text-meta text-ink-2 min-[1400px]:inline" title="LLM provider (LLM_PROVIDER, MOCK_LLM_BEHAVIOR)">
+              <span className="hidden text-meta text-ink-2 min-[87.5rem]:inline" title="LLM provider (LLM_PROVIDER, MOCK_LLM_BEHAVIOR)">
                 LLM: {catalog.llm_provider}
-                {catalog.mock_llm_behavior ? ` (${catalog.mock_llm_behavior})` : ""}
+                {catalog.mock_llm_behavior && catalog.mock_llm_behavior !== "faithful" ? ` (${catalog.mock_llm_behavior})` : ""}
               </span>
             )}
             <ThemeToggle />

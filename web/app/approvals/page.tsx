@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Icon, Spinner } from "@/components/Icon";
+import { NoAccess } from "@/components/NoAccess";
 import { Citations, SignalsPanel } from "@/components/run";
 import {
   ApprovalStatusBadge,
@@ -256,7 +257,7 @@ function ListSkeleton() {
 }
 
 export default function ApprovalsPage() {
-  const { session, sessionStatus, call, can, tenant, catalog, signIn, signingIn } = useSession();
+  const { session, sessionStatus, call, can, tenant, catalog } = useSession();
   const [scope, setScope] = useState<Scope>("pending");
   // The list remembers the tenant it was loaded for: under any other tenant it reads as not loaded yet, so a tenant
   // switch never shows, or looks up a selection in, the previous tenant's approvals.
@@ -330,7 +331,6 @@ export default function ApprovalsPage() {
     };
   }, [selectedId, approvals, session, allowed, call]);
 
-  const approvers = (tenant?.users ?? []).filter((u) => u.permissions.includes("approve"));
   // Shown only beside this tenant's list: until a switched-to tenant's list arrives, the old detail stays off screen.
   const selected = approvals !== null && detail?.id === selectedId ? detail : null;
   const hitlPresets = (catalog?.scenarios ?? []).filter((s) => s.tenant_id === session?.tenantId && s.approver_id);
@@ -349,27 +349,10 @@ export default function ApprovalsPage() {
     return (
       <>
         <PageHeader title="HITL inbox" />
-        <div className="max-w-2xl space-y-6">
-          <Notice icon="lock" title={`${session.principal.display_name} (${phrase(session.principal.role)}) cannot see approvals`}>
-            Approvals need the approve or view_all_runs permission. The API returns 403 for this role, so the inbox has nothing to
-            hide.
-          </Notice>
-          {approvers.length > 0 && (
-            <Section title="Switch to an approver">
-              <div className="flex flex-wrap gap-2">
-                {approvers.map((approver) => (
-                  <Button
-                    key={approver.user_id}
-                    disabled={signingIn}
-                    onClick={() => void signIn(session.tenantId, approver.user_id).catch(() => undefined)}
-                  >
-                    {approver.display_name} ({phrase(approver.role)})
-                  </Button>
-                ))}
-              </div>
-            </Section>
-          )}
-        </div>
+        <NoAccess to="approvals">
+          Approvals need the approve or view_all_runs permission. The API returns 403 for this role, so the inbox has nothing to
+          hide.
+        </NoAccess>
       </>
     );
   }
