@@ -10,6 +10,8 @@ x-opspilot-env: &opspilot-env
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  # Hard spend ceiling in USD for a live provider; the ledger is in the shared data volume, so it survives restarts.
+  LLM_BUDGET_USD: ${LLM_BUDGET_USD:-}
   # Neural retrieval in two variables: EMBEDDER_PROVIDER=fastembed RERANKER_PROVIDER=cross_encoder. Weights
   # download once into the shared data volume; the seed job re-embeds the corpus when the embedder changes.
   EMBEDDER_PROVIDER: ${EMBEDDER_PROVIDER:-hashing}
