@@ -37,6 +37,10 @@ POSTGRES_DDL: tuple[str, ...] = (
 # (table, column, column DDL); existing rows take the DEFAULT, which describes how they were produced.
 COLUMN_UPGRADES: tuple[tuple[str, str, str], ...] = (
     ("chunks", "embedder", f"VARCHAR(120) NOT NULL DEFAULT '{LEGACY_EMBEDDER}'"),
+    ("agent_runs", "total_cache_read_tokens", "INTEGER NOT NULL DEFAULT '0'"),
+    ("agent_runs", "total_cache_creation_tokens", "INTEGER NOT NULL DEFAULT '0'"),
+    ("agent_steps", "cache_read_tokens", "INTEGER NOT NULL DEFAULT '0'"),
+    ("agent_steps", "cache_creation_tokens", "INTEGER NOT NULL DEFAULT '0'"),
 )
 
 

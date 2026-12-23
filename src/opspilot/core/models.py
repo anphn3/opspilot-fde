@@ -171,6 +171,9 @@ class AgentRun(Base):
     total_latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
     total_input_tokens: Mapped[int] = mapped_column(Integer, default=0)
     total_output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    # Parts of total_input_tokens served from, and written to, the provider's prompt cache.
+    total_cache_read_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    total_cache_creation_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     llm_calls: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
@@ -201,6 +204,8 @@ class AgentStep(Base):
     latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_read_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    cache_creation_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
     llm_calls: Mapped[int] = mapped_column(Integer, default=0)
     fallback_used: Mapped[bool] = mapped_column(Boolean, default=False)

@@ -29,6 +29,7 @@ data/fixtures/
 data/*.db
 data/*.db-*
 data/models/
+data/llm_spend*
 
 # Partial retrieval benchmark runs (CI's offline arms); the full report is tracked
 evals/reports/retrieval_benchmark_partial.*

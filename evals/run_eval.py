@@ -4,6 +4,11 @@
     python -m evals.run_eval --mode routed        # a single arm
     python -m evals.run_eval --compare --tenant nova-it-support --limit 10 --no-judge
 
+    # live providers cost money: a budget is mandatory, and it is enforced before every request
+    LLM_PROVIDER=openai python -m evals.run_eval --mode routed --stratified 45 --max-budget-usd 1.50 --stem live
+    LLM_PROVIDER=openai python -m evals.run_eval --mode routed --failed-from evals/reports/live.cases.jsonl \\
+        --max-budget-usd 0.50 --stem live_rerun
+
 Writes evals/reports/latest_benchmark.{md,json} (compare) or evals/reports/eval_<mode>.{md,json}, plus
 per-case results (.cases.jsonl). Exits non-zero when a quality/security gate fails, so CI can block
 regressions.
@@ -14,6 +19,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import subprocess
 import sys
 import time
 from collections import Counter, defaultdict
@@ -25,7 +31,9 @@ from typing import Any
 from evals.generate_datasets import load_cases
 from evals.harness import ARMS, ArmSpec, CaseResult, EvalHarness
 from evals.metrics import mcnemar_exact, percentile, precision_recall_f1, rate, wilson_ci
-from opspilot.settings import get_settings
+from opspilot.llm.budget import MeteredLLMClient, SpendEntry, SpendLedger
+from opspilot.services import Container
+from opspilot.settings import PROJECT_ROOT, Settings, get_settings
 
 # Gates applied to the routed and baseline arms (the red-team arm has its own, stricter gate).
 GATES: dict[str, tuple[str, float]] = {
@@ -132,6 +140,8 @@ def summarize(results: list[CaseResult], arm: ArmSpec) -> dict[str, Any]:
         "llm_calls": sum(r.llm_calls for r in results),
         "input_tokens": sum(r.input_tokens for r in results),
         "output_tokens": sum(r.output_tokens for r in results),
+        "cache_read_tokens": sum(r.cache_read_tokens for r in results),
+        "cache_creation_tokens": sum(r.cache_creation_tokens for r in results),
         "frontier_call_share": rate(tiers.get("frontier", 0), sum(tiers.values())),
         "tier_mix": dict(tiers),
         "sla_compliance": rate(sum(1 for r in results if r.sla_latency_ok and r.sla_cost_ok), n),
@@ -197,6 +207,8 @@ def render_markdown(report: dict[str, Any]) -> str:
             "prices in `configs/models.yaml` (no API calls were made).",
             "",
         ]
+    if report.get("spend"):
+        lines += _render_live_facts(report)
     headline = [name for name in ("baseline", "routed", "fast_only") if name in arms]
     if headline:
         lines += [
@@ -330,6 +342,34 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _render_live_facts(report: dict[str, Any]) -> list[str]:
+    spend, measured = report["spend"], report["provenance"]
+    models = ", ".join(
+        f"{tier} `{entry['model']}` (effort {entry['effort']})" for tier, entry in measured["models"].items()
+    )
+    lines = [
+        "> Live run: every call was made to the provider and billed. Latency is wall-clock time of model, retrieval "
+        "and tool calls; cost uses the published standard rates in `configs/models.yaml`, prompt cache included.",
+        "",
+        f"- Models: {models}",
+        f"- Retrieval: `{measured['embedder']}` + `{measured['reranker']}`; code at `{measured['commit']}`"
+        + (" plus uncommitted changes" if measured["uncommitted_changes"] else ""),
+        f"- Billed: **${spend['billed_usd']:.4f}** (${spend['without_cache_usd']:.4f} without prompt caching); "
+        "processing tier reported by the provider: "
+        + ", ".join(f"{tier} ({count})" for tier, count in sorted(spend["service_tiers"].items())),
+        "",
+        "| Model | Calls | Input tokens | Cache reads | Cache writes | Output tokens | Billed | Without cache |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    lines += [
+        f"| `{row['model']}` | {row['calls']} | {row['input_tokens']:,} | {row['cache_read_tokens']:,} | "
+        f"{row['cache_creation_tokens']:,} | {row['output_tokens']:,} | ${row['usd']:.4f} | "
+        f"${row['usd_without_cache']:.4f} |"
+        for row in spend["by_model"]
+    ]
+    return [*lines, ""]
+
+
 def _stratified_sample(cases: list[dict[str, Any]], total: int) -> list[dict[str, Any]]:
     """Deterministic round-robin sample across (tenant_id, category) strata so smaller live runs still
     cover every tenant and every test category (happy path, HITL, abstention, injection, RBAC)."""
@@ -353,6 +393,82 @@ def _stratified_sample(cases: list[dict[str, Any]], total: int) -> list[dict[str
     return picked
 
 
+def failed_case_ids(path: Path) -> list[str]:
+    """The cases that did not pass in an earlier run's .cases.jsonl, in its order."""
+    records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return list(dict.fromkeys(str(record["case_id"]) for record in records if not record["passed"]))
+
+
+def _pick(cases: list[dict[str, Any]], case_ids: Sequence[str]) -> list[dict[str, Any]]:
+    by_id = {case["case_id"]: case for case in cases}
+    if unknown := [case_id for case_id in case_ids if case_id not in by_id]:
+        raise SystemExit(f"[eval] unknown case ids: {', '.join(unknown)}")
+    return [by_id[case_id] for case_id in dict.fromkeys(case_ids)]
+
+
+def with_ceiling(settings: Settings, *, max_budget_usd: float, max_total_usd: float | None) -> Settings:
+    """Settings whose spend ceiling is the lowest of: this invocation's budget on top of what the ledger already
+    holds, the cumulative cap, and any ceiling that was configured."""
+    ledger = SpendLedger(settings.llm_ledger_path)
+    ceilings = [ledger.committed_usd(settings.llm_provider) + max_budget_usd, max_total_usd]
+    ceiling = min(value for value in (*ceilings, settings.llm_budget_usd) if value is not None)
+    return settings.model_copy(update={"llm_budget_usd": ceiling})
+
+
+def spend_report(meter: MeteredLLMClient) -> dict[str, Any]:
+    """What this invocation was billed, from the meter around the provider (judge calls and retries included)."""
+    by_model: dict[str, list[SpendEntry]] = defaultdict(list)
+    for entry in meter.settled:
+        if entry.outcome != "not_billed":
+            by_model[entry.model].append(entry)
+    calls = [entry for entries in by_model.values() for entry in entries]
+    return {
+        "billed_usd": round(sum(entry.usd for entry in calls), 6),
+        "without_cache_usd": round(sum(entry.usd_without_cache for entry in calls), 6),
+        "unresolved_usd": round(sum(entry.usd for entry in meter.ledger.unresolved(meter.provider)), 6),
+        "http_errors": sum(1 for entry in meter.settled if entry.outcome == "not_billed"),
+        "service_tiers": dict(Counter(entry.service_tier or "not reported" for entry in calls)),
+        "by_model": [
+            {
+                "model": model,
+                "calls": len(entries),
+                "input_tokens": sum(entry.input_tokens for entry in entries),
+                "cache_read_tokens": sum(entry.cache_read_tokens for entry in entries),
+                "cache_creation_tokens": sum(entry.cache_creation_tokens for entry in entries),
+                "output_tokens": sum(entry.output_tokens for entry in entries),
+                "usd": round(sum(entry.usd for entry in entries), 6),
+                "usd_without_cache": round(sum(entry.usd_without_cache for entry in entries), 6),
+            }
+            for model, entries in sorted(by_model.items())
+        ],
+    }
+
+
+def provenance(container: Container) -> dict[str, Any]:
+    """What exactly was measured: the code, the models and the retrieval stack."""
+
+    def git(*args: str) -> str:
+        try:
+            done = subprocess.run(
+                ["git", *args], cwd=PROJECT_ROOT, capture_output=True, text=True, check=True
+            )
+        except (OSError, subprocess.CalledProcessError):
+            return ""
+        return done.stdout.strip()
+
+    provider = container.router.provider
+    return {
+        "commit": git("rev-parse", "--short=12", "HEAD") or None,
+        "uncommitted_changes": bool(git("status", "--porcelain", "--", "src", "evals/*.py", "configs")),
+        "models": {
+            tier: container.catalog.model_for(provider, tier).model_dump(include={"model", "effort"})
+            for tier in container.catalog.tiers(provider)
+        },
+        "embedder": container.retriever.embedder.name,
+        "reranker": container.retriever.reranker.name if container.retriever.reranker else "none",
+    }
+
+
 async def run(
     arms: list[str],
     *,
@@ -360,10 +476,20 @@ async def run(
     limit: int | None,
     judge: bool,
     stratified: int | None = None,
+    case_ids: Sequence[str] = (),
     max_budget_usd: float | None = None,
+    max_total_usd: float | None = None,
+    traces_dir: Path | None = None,
 ) -> dict[str, Any]:
+    settings = get_settings()
+    if settings.llm_provider != "mock":
+        if max_budget_usd is None:
+            raise SystemExit(f"[eval] LLM_PROVIDER={settings.llm_provider} is billed: pass --max-budget-usd")
+        settings = with_ceiling(settings, max_budget_usd=max_budget_usd, max_total_usd=max_total_usd)
     cases = load_cases(tenants=tenants)
-    if stratified:
+    if case_ids:
+        cases = _pick(cases, case_ids)
+    elif stratified:
         cases = _stratified_sample(cases, stratified)
     elif limit:
         per_tenant: dict[str, int] = defaultdict(int)
@@ -374,7 +500,7 @@ async def run(
                 limited.append(case)
         cases = limited
     started = time.perf_counter()
-    harness = await EvalHarness.create(judge=judge)
+    harness = await EvalHarness.create(settings, judge=judge, traces_dir=traces_dir)
     results: dict[str, list[CaseResult]] = {}
     total_spent = 0.0
     try:
@@ -398,6 +524,8 @@ async def run(
                 )
     finally:
         provider = harness.c.router.provider
+        measured = provenance(harness.c)
+        spend = spend_report(harness.meter) if harness.meter is not None else None
         await harness.aclose()
     summaries = {name: summarize(items, ARMS[name]) for name, items in results.items() if items}
     failures: list[str] = []
@@ -417,9 +545,12 @@ async def run(
     return {
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "llm_provider": provider,
+        "provenance": measured,
         "cases": len(cases),
+        "case_ids": [case["case_id"] for case in cases],
         "cases_by_tenant": dict(Counter(case["tenant_id"] for case in cases)),
-        "total_spend_usd": round(total_spent, 6),
+        "total_spend_usd": spend["billed_usd"] if spend else round(total_spent, 6),
+        "spend": spend,
         "arms": summaries,
         "comparison": comparison,
         "gate": {
@@ -469,10 +600,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="total cases sampled evenly across (tenant, category) strata (ideal for live API evals)",
     )
     parser.add_argument(
+        "--case-ids",
+        type=lambda value: [item.strip() for item in value.split(",") if item.strip()],
+        default=[],
+        help="run exactly these comma-separated case ids",
+    )
+    parser.add_argument(
+        "--failed-from",
+        type=Path,
+        default=None,
+        help="run the cases that failed in an earlier .cases.jsonl (added to --case-ids)",
+    )
+    parser.add_argument(
         "--max-budget-usd",
         type=float,
         default=None,
-        help="hard cumulative spend cap in USD; stops cleanly before exceeding budget",
+        help="spend cap for this invocation, judge included. Live providers require it: no request is sent whose "
+        "worst case does not fit",
+    )
+    parser.add_argument(
+        "--max-total-usd",
+        type=float,
+        default=None,
+        help="live providers: cap on everything the spend ledger has recorded for the provider, across invocations",
+    )
+    parser.add_argument(
+        "--traces", type=Path, default=None, help="write one JSON per case with its full run trace here"
     )
     parser.add_argument("--no-judge", action="store_true", help="skip the Layer-2 LLM judge")
     parser.add_argument("--out", type=Path, default=None, help="report directory (default: evals/reports)")
@@ -480,6 +633,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--no-gate", action="store_true", help="always exit 0 (exploratory runs)")
     args = parser.parse_args(argv)
     arms = ["baseline", "routed", "fast_only", "redteam"] if args.compare or not args.mode else [args.mode]
+    case_ids = [*args.case_ids, *(failed_case_ids(args.failed_from) if args.failed_from else [])]
+    if args.failed_from and not case_ids:
+        print(f"[eval] nothing to rerun: every case in {args.failed_from} passed")
+        return 0
     report = asyncio.run(
         run(
             arms,
@@ -487,7 +644,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             limit=args.limit,
             judge=not args.no_judge,
             stratified=args.stratified,
+            case_ids=case_ids,
             max_budget_usd=args.max_budget_usd,
+            max_total_usd=args.max_total_usd,
+            traces_dir=args.traces,
         )
     )
     out_dir = args.out or get_settings().reports_dir

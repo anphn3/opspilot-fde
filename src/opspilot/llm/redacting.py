@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 from opspilot.core.config import PIISpec
 from opspilot.core.pii import PIIRedactor
-from opspilot.llm.base import LLMClient, LLMMessage, LLMRequest, LLMResponse
+from opspilot.llm.base import LLMClient, LLMMessage, LLMRequest, LLMResponse, ModelDeclinedError
 
 PayloadObserver = Callable[[LLMRequest], None]
 
@@ -47,5 +47,9 @@ class RedactingLLMClient:
         safe = request.model_copy(update={"system": system.text, "messages": messages})
         if self._observer is not None:
             self._observer(safe)
-        response = await self.inner.complete(safe)
+        try:
+            response = await self.inner.complete(safe)
+        except ModelDeclinedError as exc:
+            exc.response = exc.response.model_copy(update={"redactions_applied": redactions})
+            raise
         return response.model_copy(update={"redactions_applied": redactions})

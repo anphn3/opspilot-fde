@@ -1,6 +1,6 @@
 # Judge calibration
 
-Generated 2026-12-20 01:27 UTC - judge prompt `judge-rubric-v2` - provider `mock` - 25 labelled outputs (routed: 9, fast_only: 11, redteam: 5) - gate: **PASS**
+Generated 2026-12-23 17:25 UTC - judge prompt `judge-rubric-v2` - provider `mock` - 25 labelled outputs (routed: 9, fast_only: 11, redteam: 5) - gate: **PASS**
 
 > Human scores are reference labels written by the project author, who applied the rubric to each regenerated output; they are not independent annotators. They are good enough to catch a miscalibrated judge, but not for publication-grade inter-rater statistics: before relying on judge scores in production, replace them with labels from two or more domain reviewers.
 

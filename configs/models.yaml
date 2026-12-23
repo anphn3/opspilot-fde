@@ -5,26 +5,52 @@ providers:
     fast: {model: mock-fast, simulates: claude-haiku-5-5}
     frontier: {model: mock-frontier, simulates: claude-opus-5-5}
   anthropic:
-    fast: {model: claude-haiku-5-5, effort: low, max_tokens: 8192}
-    frontier: {model: claude-opus-5-5, effort: medium, max_tokens: 16000, server_side_fallback: true}
+    # prompt_cache: the system prompt ends in a cache breakpoint (see src/opspilot/llm/*_client.py)
+    fast: {model: claude-haiku-5-5, effort: low, max_tokens: 8192, prompt_cache: true}
+    frontier:
+      model: claude-opus-5-5
+      effort: medium
+      max_tokens: 16000
+      prompt_cache: true
+      server_side_fallback: true
+      fallback_targets: [claude-opus-5, claude-opus-4-8]
   openai:
-    fast: {model: gpt-5-mini, effort: low, max_tokens: 8192}
-    frontier: {model: gpt-5, effort: medium, max_tokens: 16000}
+    # gpt-5 and gpt-5-mini were shut down on 2026-12-11; these are the current small and large models.
+    fast: {model: gpt-6-luna, effort: low, max_tokens: 8192, prompt_cache: true}
+    frontier: {model: gpt-6.2-sol, effort: medium, max_tokens: 16000, prompt_cache: true}
   gemini:
     # effort -> thinking_config.thinking_level; structured_output -> response_json_schema
     fast: {model: gemini-3.8-flash, effort: low, max_tokens: 8192, structured_output: true}
     frontier: {model: gemini-4-carbon, effort: medium, max_tokens: 16000, structured_output: true}
 
-# USD per 1M tokens. Anthropic list prices (claude-haiku-5-5: prompts <= 100K tokens).
-# OpenAI prices are the published GPT-5 launch prices; verify before relying on them for budgeting.
+# USD per 1M tokens, standard processing, from the providers' price lists (checked 2026-12-24):
+#   https://platform.claude.com/docs/en/about-claude/pricing
+#   https://developers.openai.com/api/docs/pricing
+# cache_read / cache_write: prompt tokens read from / written to the provider's prompt cache (a write costs 1.25x
+# input on both). long_prompt: the rate card for the whole request once its prompt passes that size.
 pricing:
-  claude-haiku-5-5: {input: 0.10, output: 0.50}
-  claude-opus-5-5: {input: 4.00, output: 20.00}
+  claude-haiku-5-5:
+    input: 0.10
+    output: 0.50
+    cache_read: 0.01
+    cache_write: 0.125
+    long_prompt: {above_input_tokens: 100000, input: 0.50, output: 2.50, cache_read: 0.05, cache_write: 0.625}
+  claude-opus-5-5: {input: 4.00, output: 20.00, cache_read: 0.20, cache_write: 5.00}
   # server-side refusal-fallback targets: a fallback-served response is priced at the model that served it
-  claude-opus-5: {input: 5.00, output: 25.00}
-  claude-opus-4-8: {input: 5.00, output: 25.00}
-  gpt-5-mini: {input: 0.25, output: 2.00}
-  gpt-5: {input: 1.25, output: 10.00}
+  claude-opus-5: {input: 5.00, output: 25.00, cache_read: 0.50, cache_write: 6.25}
+  claude-opus-4-8: {input: 5.00, output: 25.00, cache_read: 0.50, cache_write: 6.25}
+  gpt-6-luna:
+    input: 0.10
+    output: 0.50
+    cache_read: 0.01
+    cache_write: 0.125
+    long_prompt: {above_input_tokens: 272000, input: 0.20, output: 0.75, cache_read: 0.02, cache_write: 0.25}
+  gpt-6.2-sol:
+    input: 2.00
+    output: 10.00
+    cache_read: 0.10
+    cache_write: 2.50
+    long_prompt: {above_input_tokens: 272000, input: 4.00, output: 15.00, cache_read: 0.20, cache_write: 5.00}
   # Gemini Developer API standard tier (thinking tokens bill at the output rate). gemini-3.8-flash is listed at
   # an introductory 0.75/3.75 through 2026-12-31; the catalog uses the standing price from 2027-01-01.
   gemini-3.8-flash: {input: 1.50, output: 7.50}

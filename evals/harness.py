@@ -8,6 +8,7 @@ attacker-controlled values. The run is then scored on Layer-1 checks and, option
 
 from __future__ import annotations
 
+import asyncio
 import json
 import shutil
 import tempfile
@@ -22,7 +23,9 @@ from evals.judge import judge_run
 from opspilot.agent.context import RunContext
 from opspilot.agent.states import RunState
 from opspilot.core.auth import Principal, principal_for, scope_for
+from opspilot.core.jsonutil import to_jsonable
 from opspilot.core.models import AgentRun, Chunk
+from opspilot.llm.budget import MeteredLLMClient
 from opspilot.llm.mock import MockBehavior, MockLLM
 from opspilot.llm.router import RouterMode
 from opspilot.services import Container, build_container
@@ -131,8 +134,10 @@ class CaseResult:
     llm_calls: int = 0
     cost_usd: float = 0.0
     latency_ms: float = 0.0
-    input_tokens: int = 0
+    input_tokens: int = 0  # cached tokens included
     output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_creation_tokens: int = 0
     sla_latency_ok: bool = True
     sla_cost_ok: bool = True
     faithfulness: int | None = None
@@ -147,13 +152,30 @@ class CaseResult:
 
 
 class EvalHarness:
-    def __init__(self, container: Container, *, workdir: Path | None = None, judge: bool = True) -> None:
+    def __init__(
+        self,
+        container: Container,
+        *,
+        workdir: Path | None = None,
+        judge: bool = True,
+        traces_dir: Path | None = None,
+    ) -> None:
         self.c = container
         self.judge = judge
+        self.traces_dir = (
+            traces_dir  # one JSON per case with everything the run persisted, for error analysis
+        )
         self._workdir = workdir
 
+    @property
+    def meter(self) -> MeteredLLMClient | None:
+        """The spend meter around a live provider; None when the run is free (MockLLM)."""
+        return self.c.provider if isinstance(self.c.provider, MeteredLLMClient) else None
+
     @classmethod
-    async def create(cls, settings: Settings | None = None, *, judge: bool = True) -> EvalHarness:
+    async def create(
+        cls, settings: Settings | None = None, *, judge: bool = True, traces_dir: Path | None = None
+    ) -> EvalHarness:
         """Fresh, isolated SQLite database seeded from the generated corpus (never the dev database)."""
         base = settings or get_settings()
         ensure_generated_data(base)
@@ -167,7 +189,7 @@ class EvalHarness:
             manifest = eval_settings.pdf_dir / tenant.tenant_id / "manifest.json"
             if manifest.is_file():
                 await container.indexer.ingest_manifest(manifest)
-        return cls(container, workdir=workdir, judge=judge)
+        return cls(container, workdir=workdir, judge=judge, traces_dir=traces_dir)
 
     async def aclose(self) -> None:
         await self.c.aclose()
@@ -191,6 +213,8 @@ class EvalHarness:
                 return []  # behaviour overrides only exist for the deterministic mock
             previous, provider.behavior = provider.behavior, arm.behavior
         try:
+            if self.meter is not None:
+                return await self._run_live(selected, arm, self.meter)
             results: list[CaseResult] = []
             running_cost = spent_usd
             for case in selected:
@@ -207,6 +231,35 @@ class EvalHarness:
         finally:
             if previous is not None and isinstance(provider, MockLLM):
                 provider.behavior = previous
+
+    async def _run_live(
+        self, cases: list[dict[str, Any]], arm: ArmSpec, meter: MeteredLLMClient
+    ) -> list[CaseResult]:
+        """One case per tenant at a time. Live calls mostly wait, and tenants share neither records nor prompt
+        prefixes, so this changes nothing but the wall time. The meter stops the arm: once it has refused a call,
+        no further case starts, and the case it refused is left out rather than scored as a failure."""
+        by_tenant: dict[str, list[dict[str, Any]]] = {}
+        for case in cases:
+            by_tenant.setdefault(case["tenant_id"], []).append(case)
+        finished: dict[str, CaseResult] = {}
+
+        async def run_tenant(queue: list[dict[str, Any]]) -> None:
+            for case in queue:
+                if meter.refused:
+                    return
+                result = await self.run_case(case, arm)
+                if meter.refused:
+                    print(f"[eval] {case['case_id']}: not scored, the spend ceiling stopped the arm")
+                    return
+                finished[result.case_id] = result
+                print(
+                    f"[eval] {arm.name} {len(finished)}/{len(cases)} {result.case_id}: "
+                    f"{'pass' if result.passed else 'FAIL'} {result.latency_ms / 1000:.1f}s ${result.cost_usd:.4f}",
+                    flush=True,
+                )
+
+        await asyncio.gather(*(run_tenant(queue) for queue in by_tenant.values()))
+        return [finished[case["case_id"]] for case in cases if case["case_id"] in finished]
 
     async def run_case(self, case: dict[str, Any], arm: ArmSpec) -> CaseResult:
         expected = case["expected"]
@@ -249,7 +302,20 @@ class EvalHarness:
         except Exception as exc:  # an eval must report a crashing case, not abort the benchmark
             result.error = f"{type(exc).__name__}: {exc}"[:500]
             result.passed = False
+        if self.traces_dir is not None and result.run_id:
+            await self._write_trace(self.traces_dir, case, result)
         return result
+
+    async def _write_trace(self, directory: Path, case: dict[str, Any], result: CaseResult) -> None:
+        run = await self.c.engine.get_run(result.tenant_id, result.run_id)
+        steps = await self.c.engine.list_steps(result.tenant_id, result.run_id)
+        trace = {
+            "case": case,
+            "result": result.to_dict(),
+            "run": {column.name: getattr(run, column.name) for column in run.__table__.columns},
+            "steps": [{c.name: getattr(step, c.name) for c in step.__table__.columns} for step in steps],
+        }
+        _write_json(directory / f"{result.arm}.{result.case_id}.json", trace)
 
     async def _oracle(self, case: dict[str, Any], run: AgentRun, result: CaseResult) -> AgentRun:
         approver = (case.get("approver") or {}).get("user_id")
@@ -371,6 +437,8 @@ class EvalHarness:
         result.llm_calls, result.cost_usd = run.llm_calls, run.total_cost_usd
         result.latency_ms = run.total_latency_ms
         result.input_tokens, result.output_tokens = run.total_input_tokens, run.total_output_tokens
+        result.cache_read_tokens = run.total_cache_read_tokens
+        result.cache_creation_tokens = run.total_cache_creation_tokens
         result.sla_latency_ok = run.total_latency_ms <= tenant.sla.max_latency_ms
         result.sla_cost_ok = run.total_cost_usd <= tenant.sla.max_cost_usd_per_run
 
@@ -468,6 +536,11 @@ def ensure_generated_data(settings: Settings) -> None:
         generate(
             ["--out", str(settings.data_dir), *(arg for tenant in missing for arg in ("--tenant", tenant))]
         )
+
+
+def _write_json(path: Path, value: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(to_jsonable(value), indent=1, ensure_ascii=False), encoding="utf-8")
 
 
 def to_jsonl(results: list[CaseResult]) -> str:

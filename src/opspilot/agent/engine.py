@@ -37,6 +37,7 @@ from opspilot.agent.context import (
     RetrievalState,
     RetrievedRef,
     RunContext,
+    Totals,
 )
 from opspilot.agent.features import plan_features, synthesis_features
 from opspilot.agent.hooks import FaultHooks
@@ -51,7 +52,7 @@ from opspilot.core.db import Database, rowcount
 from opspilot.core.errors import (
     EntityBusyError,
     IdempotencyKeyConflictError,
-    LLMProviderError,
+    LLMError,
     NotFoundError,
     OpsPilotError,
     StaleRunVersionError,
@@ -120,6 +121,8 @@ def merge_completions(first: RoutedCompletion, second: RoutedCompletion) -> Rout
     merged = second.model_copy(deep=True)
     merged.input_tokens += first.input_tokens
     merged.output_tokens += first.output_tokens
+    merged.cache_read_tokens += first.cache_read_tokens
+    merged.cache_creation_tokens += first.cache_creation_tokens
     merged.latency_ms += first.latency_ms
     merged.cost_usd += first.cost_usd
     merged.llm_calls += first.llm_calls
@@ -128,6 +131,18 @@ def merge_completions(first: RoutedCompletion, second: RoutedCompletion) -> Rout
     merged.fallback_used = first.fallback_used or second.fallback_used
     merged.calls = [*first.calls, *second.calls]
     return merged
+
+
+def _total_columns(totals: Totals) -> dict[str, Any]:
+    return {
+        "total_cost_usd": round(totals.cost_usd, 8),
+        "total_latency_ms": round(totals.latency_ms, 2),
+        "total_input_tokens": totals.input_tokens,
+        "total_output_tokens": totals.output_tokens,
+        "total_cache_read_tokens": totals.cache_read_tokens,
+        "total_cache_creation_tokens": totals.cache_creation_tokens,
+        "llm_calls": totals.llm_calls,
+    }
 
 
 class AgentEngine:
@@ -338,19 +353,22 @@ class AgentEngine:
                 logger.info("run %s advanced by another worker; yielding", run_id)
                 return await self.get_run(tenant.tenant_id, run_id)
             except RetryableStepError as exc:
-                await self._record_error(run, exc.message)
+                await self._park(run, ctx, exc.message)
                 return await self.get_run(tenant.tenant_id, run_id)
-            except LLMProviderError as exc:
+            except LLMError as exc:
+                if isinstance(exc.spent, RoutedCompletion):  # calls made before the failure are still billed
+                    self._add_usage(ctx, exc.spent)
                 if (
                     not exc.retryable
-                ):  # e.g. rejected credentials or a malformed request: retrying cannot help
+                ):  # e.g. rejected credentials or output that never validated: retrying cannot help
                     logger.exception("run %s failed in %s", run_id, state)
                     await self._fail(run, ctx, state, exc)
                     continue
-                # The router already tried every fallback tier, so the model provider is down. LLM steps have no
-                # effects before their checkpoint: park the run where it is for the recovery sweep.
+                # The router already tried every fallback tier, so the model provider is down (or the spend ceiling
+                # is reached). LLM steps have no effects before their checkpoint: park the run where it is for the
+                # recovery sweep.
                 logger.warning("run %s parked in %s: %s", run_id, state.value, exc.message)
-                await self._record_error(run, f"model provider unavailable: {exc.message}")
+                await self._park(run, ctx, f"model provider unavailable: {exc.message}")
                 return await self.get_run(tenant.tenant_id, run_id)
             except (
                 Exception
@@ -987,11 +1005,13 @@ class AgentEngine:
             status=record.status,
             prompt_version=record.prompt_version,
             model_tier=completion.tier if completion else None,
-            model=completion.model if completion else None,
+            model=(completion.model or None) if completion else None,  # empty when no tier ever answered
             provider=completion.provider if completion else None,
             latency_ms=round(completion.latency_ms if completion else record.latency_ms, 2),
             input_tokens=completion.input_tokens if completion else 0,
             output_tokens=completion.output_tokens if completion else 0,
+            cache_read_tokens=completion.cache_read_tokens if completion else 0,
+            cache_creation_tokens=completion.cache_creation_tokens if completion else 0,
             cost_usd=round(completion.cost_usd, 8) if completion else 0.0,
             llm_calls=completion.llm_calls if completion else 0,
             fallback_used=completion.fallback_used if completion else False,
@@ -1015,11 +1035,7 @@ class AgentEngine:
             "context": ctx.model_dump(mode="json"),
             "updated_at": now,
             "outcome": ctx.outcome,
-            "total_cost_usd": round(ctx.totals.cost_usd, 8),
-            "total_latency_ms": round(ctx.totals.latency_ms, 2),
-            "total_input_tokens": ctx.totals.input_tokens,
-            "total_output_tokens": ctx.totals.output_tokens,
-            "llm_calls": ctx.totals.llm_calls,
+            **_total_columns(ctx.totals),
             "error": None,  # progress clears a parked error; failures pass theirs in run_updates
         }
         if target in TERMINAL:
@@ -1045,12 +1061,21 @@ class AgentEngine:
         except IntegrityError as exc:
             raise StaleRunVersionError(f"step {record.step_key!r} already recorded for run {run.id}") from exc
 
-    async def _record_error(self, run: AgentRun, message: str) -> None:
+    async def _park(self, run: AgentRun, ctx: RunContext, message: str) -> None:
+        """Leave the run at its last checkpoint with an error. The step will be redone from there, so nothing the
+        failed attempt changed is kept, except what it spent."""
+        context = {**run.context, "totals": ctx.totals.model_dump(mode="json")}
         async with self.s.db.session() as session:
             await session.execute(
                 update(AgentRun)
                 .where(AgentRun.id == run.id, AgentRun.version == run.version)
-                .values(error=message[:2000], version=run.version + 1, updated_at=self.s.clock.now())
+                .values(
+                    error=message[:2000],
+                    context=context,
+                    version=run.version + 1,
+                    updated_at=self.s.clock.now(),
+                    **_total_columns(ctx.totals),
+                )
             )
 
     async def _fail(self, run: AgentRun, ctx: RunContext, state: RunState, exc: Exception) -> None:
@@ -1065,6 +1090,9 @@ class AgentEngine:
             "failure",
             self.s.clock.now(),
             status="failed",
+            completion=exc.spent
+            if isinstance(exc, LLMError) and isinstance(exc.spent, RoutedCompletion)
+            else None,
             error=message,
         )
         try:
@@ -1213,6 +1241,8 @@ class AgentEngine:
         ctx.totals.llm_calls += completion.llm_calls
         ctx.totals.input_tokens += completion.input_tokens
         ctx.totals.output_tokens += completion.output_tokens
+        ctx.totals.cache_read_tokens += completion.cache_read_tokens
+        ctx.totals.cache_creation_tokens += completion.cache_creation_tokens
         ctx.totals.cost_usd += completion.cost_usd
         ctx.totals.llm_latency_ms += completion.latency_ms
 

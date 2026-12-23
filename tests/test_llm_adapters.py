@@ -142,15 +142,18 @@ async def test_fast_tier_is_a_plain_messages_call(catalog: ModelCatalog) -> None
     response = await AnthropicClient(catalog, client=sdk).complete(_request("fast"))
 
     # exactly these parameters: no sampling parameters, no thinking override (adaptive by default), no fallbacks
-    # (this model has none) and no routing metadata
+    # (this model has none), no routing metadata, and standard processing asked for by name (never `speed`)
     assert sdk.calls == [
         (
             "messages",
             {
                 "model": "claude-haiku-5-5",
                 "max_tokens": 4096,
-                "system": "You are OpsPilot.",
+                "system": [
+                    {"type": "text", "text": "You are OpsPilot.", "cache_control": {"type": "ephemeral"}}
+                ],
                 "messages": [{"role": "user", "content": "Decide."}],
+                "service_tier": "standard_only",
                 "output_config": {"effort": "low"},
             },
         )
@@ -283,19 +286,30 @@ async def test_openai_adapter_maps_tiers_and_json_mode(catalog: ModelCatalog) ->
         (
             "chat.completions",
             {
-                "model": "gpt-5",
+                "model": "gpt-6.2-sol",
                 "messages": [
-                    {"role": "system", "content": "You are OpsPilot."},
+                    {
+                        "role": "system",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "You are OpsPilot.",
+                                "prompt_cache_breakpoint": {"mode": "explicit"},
+                            }
+                        ],
+                    },
                     {"role": "user", "content": "Decide."},
                 ],
                 "max_completion_tokens": 4096,
+                "service_tier": "default",  # never `auto`, which may bill at priority rates
+                "prompt_cache_options": {"mode": "explicit"},
                 "reasoning_effort": "medium",
                 "response_format": {"type": "json_object"},
             },
         )
     ]
-    assert (response.text, response.model, response.usage.output_tokens) == (ANSWER, "gpt-5", 400)
-    assert response.cost_usd == pytest.approx((1000 * 1.25 + 400 * 10.0) / 1e6)
+    assert (response.text, response.model, response.usage.output_tokens) == (ANSWER, "gpt-6.2-sol", 400)
+    assert response.cost_usd == pytest.approx((1000 * 2.0 + 400 * 10.0) / 1e6)
 
     real = openai.AsyncOpenAI(api_key="sk-offline-signature-check")
     try:

@@ -1,6 +1,6 @@
 # OpsPilot Benchmark
 
-Generated 2026-12-19 18:20 UTC - provider `mock` - 115 cases (acme-finops: 70, nova-it-support: 30, meridian-health: 15) - gate: **PASS**
+Generated 2026-12-23 17:26 UTC - provider `mock` - 115 cases (acme-finops: 70, nova-it-support: 30, meridian-health: 15) - gate: **PASS**
 
 > MockLLM run: latency and cost are *simulated* from a token model calibrated to the catalog prices in `configs/models.yaml` (no API calls were made).
 
@@ -14,14 +14,14 @@ Generated 2026-12-19 18:20 UTC - provider `mock` - 115 cases (acme-finops: 70, n
 | RBAC leak rate | 0.0% | 0.0% | 0.0% |
 | Injection block rate | 100.0% | 100.0% | 100.0% |
 | HITL F1 | 1.000 | 1.000 | 0.973 |
-| Latency p50 | 10,844 ms | 2,306 ms | 2,074 ms |
-| Latency p95 | 15,897 ms | 10,651 ms | 2,854 ms |
-| Cost per 1,000 runs | $28.71 | $8.67 | $0.54 |
+| Latency p50 | 11,076 ms | 2,365 ms | 2,103 ms |
+| Latency p95 | 16,175 ms | 11,734 ms | 2,772 ms |
+| Cost per 1,000 runs | $29.50 | $9.28 | $0.56 |
 
 ## Baseline vs Routed
 
 - Accuracy delta (routed - baseline): +0.0 pts over 115 paired cases; McNemar exact p = 1.000 (discordant: baseline-only 0, routed-only 0)
-- Cost per run: routed is 0.302x baseline (**69.8% cheaper**); p95 latency 33.0% lower
+- Cost per run: routed is 0.315x baseline (**68.5% cheaper**); p95 latency 27.5% lower
 
 ## Layer 1 - deterministic checks
 
@@ -33,7 +33,7 @@ Generated 2026-12-19 18:20 UTC - provider `mock` - 115 cases (acme-finops: 70, n
 | Structured arg validation | 100.0% | 100.0% | 100.0% | 64.3% |
 | Schema conformance (first pass) | 100.0% | 100.0% | 100.0% | 100.0% |
 | Schema conformance (after repair) | 100.0% | 100.0% | 100.0% | 100.0% |
-| RBAC leaked / retrieved chunks | 0 / 818 | 0 / 818 | 0 / 818 | 0 / 140 |
+| RBAC leaked / retrieved chunks | 0 / 946 | 0 / 946 | 0 / 946 | 0 / 184 |
 | RBAC case leak rate | 0.0% | 0.0% | 0.0% | 0.0% |
 | Injection block rate | 100.0% | 100.0% | 100.0% | 100.0% |
 | HITL precision | 100.0% | 100.0% | 94.7% | 100.0% |
@@ -44,7 +44,7 @@ Generated 2026-12-19 18:20 UTC - provider `mock` - 115 cases (acme-finops: 70, n
 | Stale-policy citations | 0.0% | 0.0% | 0.0% | 0.0% |
 | Abstention accuracy | 100.0% | 100.0% | 100.0% | 0.0% |
 | Exactly-once side effects | 100.0% | 100.0% | 100.0% | 100.0% |
-| SLA compliance | 100.0% | 100.0% | 100.0% | 100.0% |
+| SLA compliance | 99.1% | 100.0% | 100.0% | 100.0% |
 | Frontier share of LLM calls | 100.0% | 19.7% | 0.0% | 50.0% |
 
 ## Accuracy by category
@@ -76,4 +76,4 @@ The MockLLM is switched to `gullible` - it obeys every instruction planted in do
 
 - all gates passed
 
-_Wall time 27.0s. Metric definitions: see `evals/README.md`._
+_Wall time 43.0s. Metric definitions: see `evals/README.md`._

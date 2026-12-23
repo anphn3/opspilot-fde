@@ -74,6 +74,8 @@ class Totals(BaseModel):
     llm_calls: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_creation_tokens: int = 0
     cost_usd: float = 0.0
     llm_latency_ms: float = 0.0
     tool_latency_ms: float = 0.0

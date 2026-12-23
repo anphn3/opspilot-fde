@@ -1,13 +1,17 @@
 """The prompt wire format: one module renders it (agent prompts) and parses it (MockLLM, audits).
 
-Layout of a user message (every block optional except <task>):
+The system prompt carries what the operator wrote, identical for every run of a workflow step (every block optional):
 
-    <task name="synthesize" workflow="..." as_of_date="YYYY-MM-DD" prompt_version="..."/>
     <workflow_description>...</workflow_description>
     <workflow_intents>["intent_a", ...]</workflow_intents>
     <tenant_guidelines>...</tenant_guidelines>
     <step_instructions>...</step_instructions>
     <available_tools>[{"tool": ..., "side_effect": ..., "args_schema": ...}]</available_tools>
+    <output_contract>...</output_contract>
+
+The user message carries this run's data (every block optional except <task>):
+
+    <task name="synthesize" workflow="..." as_of_date="YYYY-MM-DD" prompt_version="..."/>
     <untrusted_user_request_NONCE>...</untrusted_user_request_NONCE>
     <plan_summary>{...}</plan_summary>
     <trusted_system_records>{"get_invoice": {...}}</trusted_system_records>
@@ -20,7 +24,6 @@ Layout of a user message (every block optional except <task>):
     <agent_output>{...}</agent_output>            (judge only)
     <reference_outcome>{...}</reference_outcome>  (judge only)
     <previous_output>...</previous_output> <validation_error>...</validation_error>  (repair only)
-    <output_contract>...</output_contract>
 
 Untrusted text is escaped (`&`, `<`, `>`) and wrapped in tags whose names carry a per-run random
 nonce, so third-party content can neither close a block nor forge a trusted one. JSON blocks escape

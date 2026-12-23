@@ -137,12 +137,23 @@ class CircuitOpenError(TransientToolError):
 class LLMError(OpsPilotError):
     code = "llm_error"
     retryable: bool = True
+    # A logical call can fail after spending money (repairs, fallbacks, billed refusals). The router attaches what it
+    # spent (a RoutedCompletion) so the run's totals stay true to the invoice.
+    spent: object | None = None
 
 
 class LLMProviderError(LLMError):
     """Provider outage, rate limit, timeout or refusal. The router may fall back to another tier."""
 
     code = "llm_provider_error"
+
+
+class LLMBudgetExceededError(LLMError):
+    """The next request could exceed the configured spend ceiling, so it was not sent. No tier may answer instead:
+    the run waits at its checkpoint until the ceiling is raised."""
+
+    http_status = 503
+    code = "llm_budget_exceeded"
 
 
 class LLMOutputError(LLMError):

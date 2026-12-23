@@ -11,6 +11,9 @@ Reliability ladder for one logical call:
    (previous output + validation error) up to `max_schema_retries` times;
 3. if the fast tier still fails validation, escalate once to the next tier.
 A run-level cost guard downgrades frontier calls once the tenant's SLA budget is nearly spent.
+
+Whatever the ladder spends is accounted for even when it fails: the error it raises carries the tokens and cost of
+every call it made (`LLMError.spent`), billed refusals included.
 """
 
 from __future__ import annotations
@@ -21,9 +24,9 @@ from typing import Any, Literal, TypeVar
 from pydantic import BaseModel, Field, ValidationError
 
 from opspilot.core.config import TenantConfig
-from opspilot.core.errors import LLMOutputError, LLMProviderError
+from opspilot.core.errors import LLMError, LLMOutputError, LLMProviderError
 from opspilot.core.expressions import ROUTER_ROOTS, ExpressionError, compile_expression
-from opspilot.llm.base import LLMClient, LLMMessage, LLMRequest, LLMResponse
+from opspilot.llm.base import LLMClient, LLMMessage, LLMRequest, LLMResponse, ModelDeclinedError
 from opspilot.llm.jsonparse import extract_json_object
 
 RouterMode = Literal["routed", "baseline", "fast_only"]
@@ -43,12 +46,14 @@ class CallTrace(BaseModel):
     tier: str
     model: str
     provider: str
-    input_tokens: int
-    output_tokens: int
-    reasoning_tokens: int
-    latency_ms: float
-    cost_usd: float
-    outcome: str  # ok | provider_error | invalid_output
+    input_tokens: int = 0  # cached tokens included
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_creation_tokens: int = 0
+    latency_ms: float = 0.0
+    cost_usd: float = 0.0
+    outcome: str  # ok | invalid_output | declined | provider_error
     error: str | None = None
 
 
@@ -60,6 +65,8 @@ class RoutedCompletion(BaseModel):
     provider: str
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_creation_tokens: int = 0
     latency_ms: float = 0.0
     cost_usd: float = 0.0
     llm_calls: int = 0
@@ -67,6 +74,34 @@ class RoutedCompletion(BaseModel):
     schema_repairs: int = 0
     redactions_applied: int = 0
     calls: list[CallTrace] = Field(default_factory=list)
+
+    def record(self, response: LLMResponse, *, outcome: str = "ok", error: str | None = None) -> None:
+        """Account for one answered call. Refusals are answers too, and may be billed like any other."""
+        usage = response.usage
+        self.llm_calls += 1
+        self.input_tokens += usage.input_tokens
+        self.output_tokens += usage.billable_output_tokens
+        self.cache_read_tokens += usage.cache_read_tokens
+        self.cache_creation_tokens += usage.cache_creation_tokens
+        self.latency_ms += response.latency_ms
+        self.cost_usd += response.cost_usd
+        self.redactions_applied += response.redactions_applied
+        self.calls.append(
+            CallTrace(
+                tier=response.tier,
+                model=response.model,
+                provider=response.provider,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                reasoning_tokens=usage.reasoning_tokens,
+                cache_read_tokens=usage.cache_read_tokens,
+                cache_creation_tokens=usage.cache_creation_tokens,
+                latency_ms=response.latency_ms,
+                cost_usd=response.cost_usd,
+                outcome=outcome,
+                error=error,
+            )
+        )
 
 
 class ModelRouter:
@@ -138,6 +173,21 @@ class ModelRouter:
             t for t in tenant.model_router.fallback.get(route.tier, []) if t != route.tier
         ]
         result = RoutedCompletion(output={}, route=route, tier=route.tier, model="", provider=self.provider)
+        try:
+            return await self._climb(tenant, request, schema, tiers, result), result
+        except LLMError as exc:
+            exc.spent = result
+            raise
+
+    async def _climb(
+        self,
+        tenant: TenantConfig,
+        request: LLMRequest,
+        schema: type[T],
+        tiers: list[str],
+        result: RoutedCompletion,
+    ) -> T:
+        """The reliability ladder. `result` accumulates every call it makes, also when it ends in an error."""
         last_error: Exception | None = None
         provider_errors: list[LLMProviderError] = []
         escalated = False
@@ -167,7 +217,8 @@ class ModelRouter:
                     result.schema_repairs += 1
                     messages = [
                         *messages,
-                        LLMMessage(role="assistant", content=response.text[:4000]),
+                        # providers reject an empty turn, and an answer can be empty (budget spent on thinking)
+                        LLMMessage(role="assistant", content=response.text[:4000].strip() or "(no output)"),
                         LLMMessage(role="user", content=_repair_turn(response.text, exc)),
                     ]
                     repair_request = request.model_copy(
@@ -182,7 +233,7 @@ class ModelRouter:
                     continue
                 result.output = parsed.model_dump(mode="json")
                 result.tier, result.model, result.provider = tier, response.model, response.provider
-                return parsed, result
+                return parsed
             # validation kept failing on this tier: escalate once from the fast tier, else give up
             if tier == self.fast_tier and not escalated and index + 1 < len(tiers):
                 escalated = True
@@ -205,6 +256,9 @@ class ModelRouter:
     async def _call(self, request: LLMRequest, result: RoutedCompletion) -> LLMResponse:
         try:
             response = await self._client.complete(request)
+        except ModelDeclinedError as exc:
+            result.record(exc.response, outcome="declined", error=exc.message)
+            raise
         except LLMProviderError as exc:
             result.llm_calls += 1
             result.calls.append(
@@ -212,35 +266,12 @@ class ModelRouter:
                     tier=request.tier,
                     model="",
                     provider=self.provider,
-                    input_tokens=0,
-                    output_tokens=0,
-                    reasoning_tokens=0,
-                    latency_ms=0.0,
-                    cost_usd=0.0,
                     outcome="provider_error",
                     error=exc.message,
                 )
             )
             raise
-        result.llm_calls += 1
-        result.input_tokens += response.usage.input_tokens
-        result.output_tokens += response.usage.billable_output_tokens
-        result.latency_ms += response.latency_ms
-        result.cost_usd += response.cost_usd
-        result.redactions_applied += response.redactions_applied
-        result.calls.append(
-            CallTrace(
-                tier=response.tier,
-                model=response.model,
-                provider=response.provider,
-                input_tokens=response.usage.input_tokens,
-                output_tokens=response.usage.output_tokens,
-                reasoning_tokens=response.usage.reasoning_tokens,
-                latency_ms=response.latency_ms,
-                cost_usd=response.cost_usd,
-                outcome="ok",
-            )
-        )
+        result.record(response)
         return response
 
 

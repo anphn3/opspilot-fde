@@ -60,8 +60,10 @@ class RunView(BaseModel):
     completed_at: datetime | None
     total_cost_usd: float
     total_latency_ms: float
-    total_input_tokens: int
+    total_input_tokens: int  # cached tokens included
     total_output_tokens: int
+    total_cache_read_tokens: int
+    total_cache_creation_tokens: int
     llm_calls: int
     proposal: dict[str, Any] | None = None
     policy: dict[str, Any] | None = None
@@ -83,8 +85,10 @@ class StepView(BaseModel):
     model: str | None
     provider: str | None
     latency_ms: float
-    input_tokens: int
+    input_tokens: int  # cached tokens included
     output_tokens: int
+    cache_read_tokens: int
+    cache_creation_tokens: int
     cost_usd: float
     llm_calls: int
     fallback_used: bool

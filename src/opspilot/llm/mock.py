@@ -93,7 +93,8 @@ class MockLLM:
 
     # ---- behaviour --------------------------------------------------------------------------------------
     def _respond(self, request: LLMRequest) -> str:
-        original = request.messages[0].content if request.messages else ""
+        # Repair turns follow the original request; what the mock works from is the system prompt and that request.
+        original = "\n".join([request.system, *(message.content for message in request.messages[:1])])
         prompt = parse_prompt(original)
         task = prompt.task or request.task
         if self.behavior == "chaos" and request.task != "repair" and _digest(original) % 3 == 0:

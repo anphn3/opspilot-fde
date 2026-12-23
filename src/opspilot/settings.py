@@ -18,7 +18,10 @@ _DEV_SLACK_SECRET = "dev-only-slack-signing-secret"
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    # A blank value (`PII_VAULT_KEY=`, as .env.example ships it) means "not set", not "set to nothing".
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", env_ignore_empty=True, extra="ignore"
+    )
 
     opspilot_env: Literal["dev", "test", "prod"] = "dev"
     database_url: str = f"sqlite+aiosqlite:///{(PROJECT_ROOT / 'data' / 'opspilot.db').as_posix()}"
@@ -29,6 +32,10 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None  # the SDK also reads GOOGLE_API_KEY
+    # Hard ceiling, in USD, on everything the ledger has recorded for the live provider (None = no ceiling). A request
+    # whose worst case does not fit is not sent and its run waits at its checkpoint. Start a new ledger to start over.
+    llm_budget_usd: float | None = Field(default=None, gt=0)
+    llm_ledger_path: Path = PROJECT_ROOT / "data" / "llm_spend.jsonl"
 
     # Retrieval models. Defaults need no download (offline, deterministic CI); neural mode is two env vars:
     # EMBEDDER_PROVIDER=fastembed RERANKER_PROVIDER=cross_encoder (requires `pip install opspilot[neural]`).

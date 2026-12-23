@@ -5,7 +5,8 @@
 * Structured output: when the request carries a JSON schema and the tier has `structured_output`, the call asks
   for `application/json` constrained by `response_json_schema`.
 * Usage: Gemini reports thinking separately from the answer (`thoughts_token_count`), and bills it at output
-  rates, so it is recorded as `reasoning_tokens` rather than folded into `output_tokens`.
+  rates, so it is recorded as `reasoning_tokens` rather than folded into `output_tokens`. Its prompt cache is
+  implicit (no request parameter); reads show up in `cached_content_token_count`.
 * A safety block (on the prompt or on the candidate) is a non-retryable provider error, so the router falls
   back to another tier instead of retrying. HTTP failures are classified by status like the other adapters.
 * The SDK is an optional dependency (`pip install opspilot[gemini]`), imported lazily. A client object can be
@@ -18,8 +19,9 @@ import time
 from typing import Any
 
 from opspilot.core.errors import LLMProviderError
-from opspilot.llm.base import LLMRequest, LLMResponse, LLMUsage
+from opspilot.llm.base import LLMRequest, LLMResponse, LLMUsage, ModelDeclinedError
 from opspilot.llm.catalog import ModelCatalog
+from opspilot.llm.provider_errors import provider_error
 
 # Finish/block reasons that mean the model or a safety filter declined the content: retrying the same request
 # cannot change the answer, another tier might.
@@ -31,16 +33,26 @@ class GeminiClient:
     provider = "gemini"
 
     def __init__(
-        self, catalog: ModelCatalog, *, client: Any | None = None, api_key: str | None = None
+        self,
+        catalog: ModelCatalog,
+        *,
+        client: Any | None = None,
+        api_key: str | None = None,
+        max_retries: int = 2,
+        timeout_s: float = 300.0,
     ) -> None:
         self._catalog = catalog
         if client is None:
             try:
                 from google import genai
+                from google.genai import types
             except ImportError as exc:  # pragma: no cover - depends on installed extras
                 raise LLMProviderError("LLM_PROVIDER=gemini requires `pip install opspilot[gemini]`") from exc
+            options = types.HttpOptions(
+                timeout=int(timeout_s * 1000), retry_options=types.HttpRetryOptions(attempts=max_retries + 1)
+            )
             try:
-                client = genai.Client(api_key=api_key) if api_key else genai.Client()
+                client = genai.Client(api_key=api_key or None, http_options=options)
             # raised when there is no key: neither an argument nor GEMINI_API_KEY/GOOGLE_API_KEY
             except ValueError as exc:
                 raise LLMProviderError(f"LLM_PROVIDER=gemini: {exc}") from exc
@@ -72,23 +84,14 @@ class GeminiClient:
         try:
             response = await self._client.aio.models.generate_content(**params)
         except Exception as exc:  # SDK error classes are optional imports; classify by attributes
-            raise _classify(exc) from exc
+            raise provider_error(self.provider, exc) from exc
         latency = (time.perf_counter() - started) * 1000
 
         feedback = getattr(response, "prompt_feedback", None)
         block_reason = _name(getattr(feedback, "block_reason", None))
-        if block_reason:
-            raise _policy_decline(
-                f"gemini blocked the prompt ({block_reason})", block_reason, params["model"]
-            )
         candidates = getattr(response, "candidates", None) or []
         candidate = candidates[0] if candidates else None
         finish_reason = _name(getattr(candidate, "finish_reason", None)) or "STOP"
-        if finish_reason in POLICY_STOPS:
-            raise _policy_decline(
-                f"gemini declined the request ({finish_reason})", finish_reason, params["model"]
-            )
-
         parts = getattr(getattr(candidate, "content", None), "parts", None) or []
         text = "".join(
             str(getattr(part, "text", None) or "") for part in parts if not getattr(part, "thought", False)
@@ -98,10 +101,11 @@ class GeminiClient:
             input_tokens=int(getattr(usage_obj, "prompt_token_count", 0) or 0),
             output_tokens=int(getattr(usage_obj, "candidates_token_count", 0) or 0),
             reasoning_tokens=int(getattr(usage_obj, "thoughts_token_count", 0) or 0),
+            cache_read_tokens=int(getattr(usage_obj, "cached_content_token_count", 0) or 0),
         )
         model = str(getattr(response, "model_version", None) or params["model"])
         price_model = model if model in self._catalog.pricing else params["model"]
-        return LLMResponse(
+        result = LLMResponse(
             text=text,
             provider=self.provider,
             model=model,
@@ -109,8 +113,21 @@ class GeminiClient:
             usage=usage,
             latency_ms=round(latency, 1),
             cost_usd=self._catalog.cost_usd(price_model, usage),
-            stop_reason=finish_reason.lower(),
+            stop_reason=(block_reason or finish_reason).lower(),
         )
+        if block_reason:
+            raise ModelDeclinedError(
+                f"gemini blocked the prompt ({block_reason})",
+                response=result,
+                details={"reason": block_reason, "model": params["model"]},
+            )
+        if finish_reason in POLICY_STOPS:
+            raise ModelDeclinedError(
+                f"gemini declined the request ({finish_reason})",
+                response=result,
+                details={"reason": finish_reason, "model": params["model"]},
+            )
+        return result
 
 
 def _name(value: Any) -> str:
@@ -118,23 +135,3 @@ def _name(value: Any) -> str:
     if value is None:
         return ""
     return str(getattr(value, "value", value)).upper()
-
-
-def _policy_decline(message: str, reason: str, model: str) -> LLMProviderError:
-    error = LLMProviderError(message, details={"reason": reason, "model": model})
-    error.retryable = False  # a policy decline, not an outage: another tier may answer, a retry will not
-    return error
-
-
-def _classify(exc: Exception) -> LLMProviderError:
-    # google.genai.errors.APIError carries the HTTP status on `code`; other SDKs (and httpx) use `status_code`.
-    status = getattr(exc, "status_code", None)
-    if status is None:
-        code = getattr(exc, "code", None)
-        status = code if isinstance(code, int) else None
-    retryable = status is None or status in (408, 409, 429) or (isinstance(status, int) and status >= 500)
-    error = LLMProviderError(
-        f"gemini {type(exc).__name__}: {exc}", details={"status": status, "retryable": retryable}
-    )
-    error.retryable = retryable
-    return error

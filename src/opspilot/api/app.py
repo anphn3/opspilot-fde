@@ -189,6 +189,8 @@ async def _run_view(container: Container, principal: Principal, run: AgentRun) -
         total_latency_ms=run.total_latency_ms,
         total_input_tokens=run.total_input_tokens,
         total_output_tokens=run.total_output_tokens,
+        total_cache_read_tokens=run.total_cache_read_tokens,
+        total_cache_creation_tokens=run.total_cache_creation_tokens,
         llm_calls=run.llm_calls,
         proposal=ctx.get("proposal"),
         policy=ctx.get("policy"),
