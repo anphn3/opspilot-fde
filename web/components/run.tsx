@@ -8,7 +8,7 @@ import { displayName, useSession } from "@/lib/session";
 import { ACTIVE_STATUSES, type Citation, type JsonObject, type RunView, type Signals, type StepView } from "@/lib/types";
 
 import { Icon, Spinner, type IconName } from "./Icon";
-import { Kv, Mono, PolicyBadge, Status, StatusBadge, runStatusLabel } from "./ui";
+import { Kv, Mono, PolicyBadge, RunPolicyBadge, Status, StatusBadge, runStatusLabel } from "./ui";
 
 const STEP_ICON: Record<string, IconName> = {
   authorize: "lock",
@@ -104,7 +104,7 @@ function StepDetail({ step }: { step: StepView }) {
     const rules = step.policy_decision?.matched_rules ?? [];
     return (
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <PolicyBadge decision={decision} />
+        {decision && <PolicyBadge decision={decision} />}
         {rules.length > 0 && <Mono title="Matched rules">{rules.join(", ")}</Mono>}
       </span>
     );
@@ -340,7 +340,7 @@ export function RunResult({ run }: { run: RunView }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <StatusBadge status={run.status} />
-        <PolicyBadge decision={run.policy?.decision} />
+        <RunPolicyBadge run={run} />
         {outcome && <Mono title="Outcome">{outcome}</Mono>}
         <Link href={`/traces/${run.id}`} className="link ml-auto text-meta">
           Trace waterfall

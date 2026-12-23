@@ -15,7 +15,7 @@ import {
   Kv,
   Loading,
   Mono,
-  PolicyBadge,
+  RunPolicyBadge,
   Section,
   SignedOut,
   Skeleton,
@@ -275,7 +275,7 @@ export default function TraceDetailPage() {
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
           <h1 className="text-xl font-semibold text-ink">{humanize(run.workflow)}</h1>
           <StatusBadge status={run.status} />
-          <PolicyBadge decision={run.policy?.decision} />
+          <RunPolicyBadge run={run} />
           {run.outcome && <Mono title="Outcome">{run.outcome}</Mono>}
           <a href="#audit-packet" className="link inline-flex min-h-6 items-center text-meta sm:ml-auto">
             Audit packet

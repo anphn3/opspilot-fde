@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import { ApiError, describeError } from "@/lib/api";
 import { humanize } from "@/lib/format";
-import { ACTIVE_STATUSES, type PolicyDecision, type RunStatus } from "@/lib/types";
+import { ACTIVE_STATUSES, type PolicyDecision, type RunStatus, type RunView } from "@/lib/types";
 
 import { Icon, Spinner, type IconName } from "./Icon";
 
@@ -74,18 +74,25 @@ const POLICY: Record<PolicyDecision, { tone: Tone; icon: IconName; label: string
   BLOCK: { tone: "critical", icon: "ban", label: "Blocked by policy" },
 };
 
-export function PolicyBadge({ decision }: { decision: string | null | undefined }) {
-  if (!decision) {
-    return (
-      <Status tone="neutral" icon="shield">
-        No action proposed
-      </Status>
-    );
-  }
+export function PolicyBadge({ decision }: { decision: string }) {
   const spec = POLICY[decision as PolicyDecision] ?? { tone: "neutral" as Tone, icon: "shield" as IconName, label: decision };
   return (
     <Status tone={spec.tone} icon={spec.icon}>
       {spec.label}
+    </Status>
+  );
+}
+
+/**
+ * What the policy decided about a run. Only a completed run can say that no action was proposed: a running one has not
+ * decided yet, and a rejected or failed one may have proposed an action that never reached the policy.
+ */
+export function RunPolicyBadge({ run }: { run: Pick<RunView, "status" | "policy"> }) {
+  if (run.policy) return <PolicyBadge decision={run.policy.decision} />;
+  if (run.status !== "COMPLETED") return null;
+  return (
+    <Status tone="neutral" icon="shield">
+      No action proposed
     </Status>
   );
 }

@@ -184,7 +184,10 @@ def _approval(approval: Mapping[str, Any] | None) -> list[str]:
                 f"{approval['decided_by']} ({approval['decided_role']}) via {approval['channel']}",
             ),
             ("Decided", _time(approval["decided_at"])),
-            ("Authority of the role", approval["authority"]),
+            (
+                "Approval limit of the role",
+                "no limit" if approval["authority"] == "true" else approval["authority"],
+            ),
             ("Other person than the requester", _yes(approval["separate_from_requester"])),
             ("Proposed", _pairs(approval["proposed_args"])),
             ("Approved", _pairs(approval["final_args"]) if approval["edited"] else "as proposed")
