@@ -6,8 +6,8 @@ data stays tokenized for every reader.
 
 Three things make it checkable:
 * the checksum, a SHA-256 over the packet's content, which anyone can recompute without this system;
-* the audit trail, which records that checksum when the packet is issued, so a packet that was edited and given a new
-  checksum is one this system never issued;
+* the audit trail, which records that checksum under a seal when the packet is issued, so a packet that was edited and
+  given a new checksum is one this system never issued, even if someone adds a row that says otherwise;
 * the seals of the run's checkpoints (core/seal.py), verified at export: the records the packet was built from are
   the ones written while the run happened.
 """
@@ -81,7 +81,11 @@ class AuditPackets:
                     run_id=run.id,
                     actor=principal.user_id,
                     action=EXPORTED,
-                    details={"sha256": checksum, "format": rendering},
+                    details={
+                        "sha256": checksum,
+                        "format": rendering,
+                        "seal": self.s.seal.of_export(run.id, checksum),
+                    },
                     created_at=self.s.clock.now(),
                 )
             )
@@ -122,11 +126,14 @@ class AuditPackets:
                 )
                 .order_by(AuditEvent.created_at)
             )
-            issued = next((event for event in events if event.details.get("sha256") == stated), None)
+            is_export = self.s.seal.is_export
+            issued = next(
+                (event for event in events if is_export(event.details.get("seal"), run.id, stated)), None
+            )
         if issued is None:
             verdict.status = "not_issued"
             verdict.detail = (
-                "The audit trail has no record of this checksum: this system did not issue the packet."
+                "The audit trail has no sealed record of this checksum: this system did not issue the packet."
             )
             return verdict
         verdict.status = "authentic"

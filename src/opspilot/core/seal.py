@@ -1,9 +1,10 @@
-"""Tamper evidence for run checkpoints.
+"""Tamper evidence for run checkpoints and issued audit packets.
 
 Every step is sealed when it is written: an HMAC over its content and the seal before it, with a key the database
 does not hold. Editing, reordering, inserting or removing a stored step - by hand, in a migration, by anyone who can
 write to the database but does not hold the key - breaks the seals from there on. The run keeps the last seal, so a
-history that was cut short is noticed as well.
+history that was cut short is noticed as well. The record that an audit packet was issued carries a seal of its own:
+a row written into the audit trail does not make a forged packet a genuine one.
 """
 
 from __future__ import annotations
@@ -35,6 +36,11 @@ class ChainCheck(BaseModel):
     broken_at: str | None = None  # the first step whose seal does not hold
 
 
+def _same(stored: object, expected: str) -> bool:
+    """Bytes, because `compare_digest` raises on text that is not ASCII, and `stored` may be anything."""
+    return hmac.compare_digest(str(stored).encode(), expected.encode())
+
+
 class StepSeal:
     def __init__(self, key: bytes) -> None:
         self._key = key
@@ -45,6 +51,14 @@ class StepSeal:
         message = f"{_VERSION}\n{previous or ''}\n{canonical_json(content)}"
         return hmac.new(self._key, message.encode(), hashlib.sha256).hexdigest()
 
+    def of_export(self, run_id: str, checksum: str) -> str:
+        """The seal of the record that this system issued a packet of `run_id` with this checksum."""
+        message = f"audit-packet\n{run_id}\n{checksum}"
+        return hmac.new(self._key, message.encode(), hashlib.sha256).hexdigest()
+
+    def is_export(self, seal: object, run_id: str, checksum: str) -> bool:
+        return _same(seal, self.of_export(run_id, checksum))
+
     def check(self, steps: Sequence[AgentStep], head: str | None) -> ChainCheck:
         """Recompute the chain over a run's steps, in order, up to the seal the run holds."""
         if head is None and all(step.seal is None for step in steps):
@@ -52,7 +66,7 @@ class StepSeal:
         previous: str | None = None
         for step in steps:
             expected = self.next(previous, step)
-            if step.seal is None or not hmac.compare_digest(expected, step.seal):
+            if not _same(step.seal, expected):
                 return ChainCheck(status="broken", steps=len(steps), broken_at=step.step_key)
             previous = step.seal
         if previous != head:

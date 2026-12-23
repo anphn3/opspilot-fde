@@ -207,6 +207,32 @@ async def test_a_forged_checksum_is_one_this_system_never_issued(
     assert (await verify(container, api, json.dumps(packet)))["status"] == "not_issued"
 
 
+async def test_a_row_in_the_audit_trail_does_not_make_a_forged_packet_genuine(
+    container: Container, api: httpx.AsyncClient, approved: AgentRun
+) -> None:
+    """Someone who can write to the database, but does not hold the key, vouches for their own forgery."""
+    packet = (await fetch(container, api, approved, "json")).json()
+    genuine = next(iter(await rows(container, AuditEvent, action="audit_packet.exported")))
+    packet["approval"]["decided_by"] = "u-md-02"
+    packet["integrity"]["checksum"] = checksum = checksum_of(packet)
+    for number, seal in enumerate(
+        (None, chr(233), genuine.details["seal"], StepSeal(b"a guess").of_export(approved.id, checksum))
+    ):
+        async with container.db.session() as session:
+            session.add(
+                AuditEvent(
+                    id=f"forged-{number}",
+                    tenant_id=approved.tenant_id,
+                    run_id=approved.id,
+                    actor="u-md-01",
+                    action="audit_packet.exported",
+                    details={"sha256": checksum, "format": "json", "seal": seal},
+                    created_at=genuine.created_at,
+                )
+            )
+        assert (await verify(container, api, json.dumps(packet)))["status"] == "not_issued"
+
+
 async def test_the_checksum_can_be_recomputed_without_this_system(
     container: Container, api: httpx.AsyncClient, approved: AgentRun, tmp_path: Path
 ) -> None:
