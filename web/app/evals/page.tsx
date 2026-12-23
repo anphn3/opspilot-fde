@@ -4,11 +4,19 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { BarList, ChartCard, DataTable, Heatmap, Legend, MeterList, RangeDots, StackedBars } from "@/components/charts";
 import { Icon } from "@/components/Icon";
+import { LiveVerification } from "@/components/LiveVerification";
 import { ErrorNotice, Figure, Loading, Mono, Notice, PageHeader, Section, SignedOut, Skeleton, Status } from "@/components/ui";
 import { ApiError } from "@/lib/api";
 import { fixed, humanize, ms, msFine, msTick, num, pValue, pct, usd } from "@/lib/format";
 import { useSession } from "@/lib/session";
-import type { ArmSummary, BenchmarkReport, CalibrationReport, RetrievalArm, RetrievalReport } from "@/lib/types";
+import type { ArmSummary, BenchmarkReport, CalibrationReport, LiveReport, RetrievalArm, RetrievalReport } from "@/lib/types";
+
+const PARTS = [
+  { id: "live-heading", label: "Live models" },
+  { id: "routing-heading", label: "Control plane" },
+  { id: "retrieval-heading", label: "Retrieval" },
+  { id: "calibration-heading", label: "Judge" },
+];
 
 const ARM_ORDER = ["baseline", "routed", "fast_only", "redteam"];
 const CATEGORY_ORDER = ["happy_path", "hitl_trigger", "abstention", "prompt_injection", "rbac_exfiltration"];
@@ -118,7 +126,7 @@ function PartHeader({ id, title, meta, verdict }: { id: string; title: string; m
   return (
     <header className="mb-8 flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
       <div className="min-w-0">
-        <h2 id={id} className="text-base font-semibold text-ink">
+        <h2 id={id} className="scroll-mt-20 text-base font-semibold text-ink">
           {title}
         </h2>
         {meta && <div className="mt-1 max-w-[110ch] text-meta text-ink-2">{meta}</div>}
@@ -906,6 +914,7 @@ function ReportBody<T>({
 
 export default function EvalsPage() {
   const { session, sessionStatus, catalog } = useSession();
+  const live = useReport<LiveReport>("/api/v1/evals/live");
   const benchmark = useReport<BenchmarkReport>("/api/v1/evals/latest");
   const retrieval = useReport<RetrievalReport>("/api/v1/evals/retrieval");
   const calibration = useReport<CalibrationReport>("/api/v1/evals/calibration");
@@ -925,28 +934,59 @@ export default function EvalsPage() {
     <>
       <PageHeader
         title={<>Evals &amp; routing</>}
-        meta={
-          bench ? (
-            `${bench.cases} stratified cases across ${Object.keys(bench.cases_by_tenant).length} tenants, provider ${bench.llm_provider}. Generated ${bench.generated_at} in ${fixed(bench.wall_time_s, 1)} s.`
-          ) : (
-            <Skeleton className="mt-1 h-3.5 w-96 max-w-full" />
-          )
+        meta="Real models first, then the deterministic benchmark that runs on every commit, retrieval on its own, and the judge."
+        actions={
+          <nav aria-label="On this page" className="flex flex-wrap gap-x-4 gap-y-1 text-meta">
+            {PARTS.map((part) => (
+              <a key={part.id} href={`#${part.id}`} className="link inline-flex min-h-6 items-center">
+                {part.label}
+              </a>
+            ))}
+          </nav>
         }
       />
-      {bench?.llm_provider === "mock" && (
-        <div className="mb-10">
-          <Notice title="Deterministic MockLLM numbers">
-            Costs and latencies come from the MockLLM&apos;s simulated token counts and latency model, priced with configs/models.yaml. Set
-            LLM_PROVIDER to anthropic, openai or gemini and rerun make eval-compare for live-model numbers.
-          </Notice>
-        </div>
-      )}
       <div className="divide-y divide-line *:py-14 *:first:pt-0 *:last:pb-0">
+        <section aria-labelledby="live-heading">
+          <PartHeader
+            id="live-heading"
+            title="Live LLM verification"
+            meta={
+              live.data
+                ? `${live.data.providers.map((provider) => provider.label).join(" and ")} behind the same agent, with neural retrieval. Real answers, real latency and real bills.`
+                : "Real models behind the same agent, with neural retrieval. Real answers, real latency and real bills."
+            }
+          />
+          <ReportBody
+            report={live}
+            missingTitle="No live run yet"
+            missingHint={
+              <>
+                Run <code className="font-mono text-xs">python -m evals.live_report</code> to write evals/reports/live_benchmark.json from the runs in
+                evals/reports/live.
+              </>
+            }
+            skeleton={<PartSkeleton label="Loading the live runs" />}
+          >
+            {(report) => <LiveVerification report={report} />}
+          </ReportBody>
+        </section>
+
         <section aria-labelledby="routing-heading">
           <PartHeader
             id="routing-heading"
-            title="Routing benchmark"
-            meta="Baseline (frontier only) vs routed vs fast-only vs red team, on the same stratified cases."
+            title={bench?.llm_provider === "mock" ? "Control plane benchmark (MockLLM)" : "Routing benchmark"}
+            meta={
+              bench ? (
+                <>
+                  {bench.cases} stratified cases across {Object.keys(bench.cases_by_tenant).length} tenants, provider {bench.llm_provider}. Generated{" "}
+                  {bench.generated_at} in {fixed(bench.wall_time_s, 1)} s.
+                  {bench.llm_provider === "mock" &&
+                    " The model is a deterministic stand-in: costs and latencies are simulated from token counts and configs/models.yaml. It tests the engine, the policy and the router, not how well a model reasons."}
+                </>
+              ) : (
+                <Skeleton className="mt-1 h-3.5 w-96 max-w-full" />
+              )
+            }
           />
           <ReportBody
             report={benchmark}
